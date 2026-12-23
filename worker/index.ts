@@ -1,0 +1,1157 @@
+import { Hono, type Context } from 'hono';
+import { createMiddleware } from 'hono/factory';
+import { deleteCookie, getCookie, setCookie } from 'hono/cookie';
+import type {
+  Address, AdminOverview, Category, HomeData, Order, OrderStatus, Product, RiderAvailableOrder,
+  RiderOverview, Role, Shop, ShopOverview, StateRules, User,
+} from '../shared/types';
+import { CATEGORIES, DEMO_PASSWORD } from '../shared/types';
+import { DEFAULT_CENTER, haversineKm, travelMins } from '../shared/geo';
+import { ensureDb, SHOP_COLORS } from './db';
+import {
+  SESSION_COOKIE, SESSION_TTL_MS, hashPassword, randomSalt, randomToken, safeEqual, sha256Hex,
+  toUser, type UserRow,
+} from './auth';
+import {
+  DELIVERY_FEE, MAX_CODE_ATTEMPTS, PLATFORM_FEE, SHOP_COMMISSION, SHOP_RESPONSE_MS,
+  ageOnDay, expireStaleOrders, inSaleWindow, istAt, istNow, loadOrder, loadOrderRows, loadOrders,
+  mapAddress, mapProduct, readRules, timeToMinutes, type Viewer,
+} from './orders';
+
+type Bindings = { DB: D1Database; ASSETS: Fetcher };
+type Variables = { user: UserRow };
+type AppEnv = { Bindings: Bindings; Variables: Variables };
+type Ctx = Context<AppEnv>;
+
+class HttpError extends Error {
+  status: number;
+  code: string;
+  extra?: Record<string, unknown>;
+  constructor(status: number, code: string, message?: string, extra?: Record<string, unknown>) {
+    super(message ?? code);
+    this.status = status;
+    this.code = code;
+    this.extra = extra;
+  }
+}
+
+const bad = (code: string, message: string, extra?: Record<string, unknown>) => new HttpError(400, code, message, extra);
+
+const app = new Hono<AppEnv>();
+
+app.onError((err, c) => {
+  if (err instanceof HttpError) {
+    return c.json({ error: err.code, message: err.message, ...(err.extra ?? {}) }, err.status as 400);
+  }
+  console.error('API error', err);
+  return c.json({ error: 'SERVER_ERROR', message: 'Something went wrong. Please try again.' }, 500);
+});
+
+app.use('/api/*', async (c, next) => {
+  const method = c.req.method;
+  if (!['GET', 'HEAD', 'OPTIONS'].includes(method)) {
+    const origin = c.req.header('origin');
+    if (origin) {
+      let originHost = '';
+      try { originHost = new URL(origin).host; } catch { /* ignore */ }
+      // Behind a proxy the request URL can carry an internal host. The browser-set
+      // Host / X-Forwarded-Host is the public host, so allow either of those too.
+      const allowedHosts = new Set<string>();
+      allowedHosts.add(new URL(c.req.url).host);
+      const hostHeader = c.req.header('host');
+      if (hostHeader) allowedHosts.add(hostHeader);
+      const forwarded = c.req.header('x-forwarded-host');
+      if (forwarded) allowedHosts.add(forwarded.split(',')[0].trim());
+      // Browsers also send Sec-Fetch-Site. This stays correct behind preview proxies
+      // that rewrite Host, while a cross-site form or fetch sends "cross-site".
+      const fetchSite = c.req.header('sec-fetch-site');
+      const sameSiteFetch = fetchSite === 'same-origin' || fetchSite === 'same-site' || fetchSite === 'none';
+      if (!originHost || (!allowedHosts.has(originHost) && !sameSiteFetch)) {
+        return c.json({ error: 'BAD_ORIGIN', message: 'Request origin is not allowed.' }, 403);
+      }
+    }
+  }
+  await next();
+  c.header('Cache-Control', 'no-store');
+});
+
+app.use('/api/*', async (c, next) => {
+  await ensureDb(c.env);
+  await next();
+});
+
+const requireAuth = createMiddleware<AppEnv>(async (c, next) => {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (!token) throw new HttpError(401, 'UNAUTHORIZED', 'Please log in to continue.');
+  const hash = await sha256Hex(token);
+  const row = await c.env.DB.prepare(
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > ?`,
+  ).bind(hash, Date.now()).first<UserRow & { blocked: number }>();
+  if (!row) throw new HttpError(401, 'UNAUTHORIZED', 'Your session expired. Please log in again.');
+  if (row.blocked) throw new HttpError(403, 'ACCOUNT_BLOCKED', 'This account is blocked. Contact support.');
+  c.set('user', row);
+  await next();
+});
+
+function needRole(c: Ctx, roles: Role[]) {
+  const user = c.get('user');
+  if (!user || !roles.includes(user.role)) {
+    throw new HttpError(403, 'FORBIDDEN', 'You do not have access to this screen.');
+  }
+  return user;
+}
+
+async function body<T = Record<string, any>>(c: Ctx): Promise<T> {
+  try {
+    const parsed = await c.req.json();
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) throw new Error('bad');
+    return parsed as T;
+  } catch {
+    throw bad('BAD_REQUEST', 'Invalid request body.');
+  }
+}
+
+const cleanText = (value: unknown, max = 160): string =>
+  typeof value === 'string' ? value.trim().slice(0, max) : '';
+
+const validPhone = (value: string) => /^[6-9]\d{9}$/.test(value);
+const validDay = (value: string) => {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === value;
+};
+const validCoord = (lat: unknown, lng: unknown) =>
+  Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) &&
+  Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180;
+
+async function setSession(c: Ctx, userId: string) {
+  const token = randomToken(32);
+  const hash = await sha256Hex(token);
+  const now = Date.now();
+  await c.env.DB.prepare(
+    'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)',
+  ).bind(hash, userId, now + SESSION_TTL_MS, now).run();
+  const secure = new URL(c.req.url).protocol === 'https:';
+  setCookie(c, SESSION_COOKIE, token, {
+    httpOnly: true,
+    sameSite: 'Lax',
+    secure,
+    path: '/',
+    maxAge: Math.floor(SESSION_TTL_MS / 1000),
+  });
+}
+
+async function fullUser(env: Bindings, row: UserRow): Promise<User> {
+  let status: User['status'] = null;
+  let shopName: string | null = null;
+  if (row.role === 'shop') {
+    const shop = await env.DB.prepare('SELECT status, name FROM shops WHERE owner_id = ?').bind(row.id).first<{ status: string; name: string }>();
+    status = (shop?.status as User['status']) ?? null;
+    shopName = shop?.name ?? null;
+  } else if (row.role === 'rider') {
+    const rider = await env.DB.prepare('SELECT status FROM riders WHERE user_id = ?').bind(row.id).first<{ status: string }>();
+    status = (rider?.status as User['status']) ?? null;
+  }
+  return toUser({ ...row, status, shop_name: shopName });
+}
+
+/* ------------------------------------------------------------------ */
+/* Auth                                                                */
+/* ------------------------------------------------------------------ */
+
+app.post('/api/auth/register', async (c) => {
+  const b = await body(c);
+  const name = cleanText(b.name, 60);
+  const phone = cleanText(b.phone, 14);
+  const password = typeof b.password === 'string' ? b.password : '';
+  const role = cleanText(b.role, 12) as Role;
+  const stateCode = 'AP';
+
+  if (name.length < 2) throw bad('BAD_NAME', 'Please enter your full name.');
+  if (!validPhone(phone)) throw bad('BAD_PHONE', 'Enter a valid 10-digit mobile number.');
+  if (password.length < 6) throw bad('BAD_PASSWORD', 'Password must be at least 6 characters.');
+  if (!['customer', 'shop', 'rider'].includes(role)) throw bad('BAD_ROLE', 'Choose a valid account type.');
+
+  const existing = await c.env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(phone).first();
+  if (existing) throw new HttpError(409, 'PHONE_EXISTS', 'This phone number is already registered. Please log in.');
+
+  const rules = await readRules(c.env, stateCode);
+  let dob: string | null = null;
+  let shopId: string | null = null;
+  let lat: number | null = null;
+  let lng: number | null = null;
+  let shopName: string | null = null;
+
+  if (role === 'customer') {
+    dob = cleanText(b.dob, 10);
+    if (!validDay(dob)) throw bad('BAD_DOB', 'Enter your date of birth.');
+    const age = ageOnDay(dob, istNow().day);
+    if (age < rules.minAge) {
+      throw new HttpError(403, 'AGE_NOT_ELIGIBLE', `You must be at least ${rules.minAge} years old to use this app.`);
+    }
+  } else if (role === 'shop') {
+    shopName = cleanText(b.shopName, 80);
+    const licenceNo = cleanText(b.licenceNo, 40);
+    const area = cleanText(b.area, 60) || 'Hyderabad';
+    const address = cleanText(b.address, 180) || `${area}, Hyderabad`;
+    if (shopName.length < 3) throw bad('BAD_SHOP_NAME', 'Enter the wine shop name.');
+    if (licenceNo.length < 4) throw bad('BAD_LICENCE', 'Enter the excise licence number.');
+    const jitter = () => (Math.random() - 0.5) * 0.02;
+    lat = validCoord(b.lat, b.lng) && Number(b.lat) !== 0 ? Number(b.lat) : DEFAULT_CENTER.lat + jitter();
+    lng = validCoord(b.lat, b.lng) && Number(b.lng) !== 0 ? Number(b.lng) : DEFAULT_CENTER.lng + jitter();
+    shopId = `shop-${crypto.randomUUID()}`;
+    (b as any).__shop = { shopName, licenceNo, area, address };
+  } else {
+    if (cleanText(b.vehicleNo, 24).length < 4) throw bad('BAD_VEHICLE', 'Enter the vehicle number.');
+    if (cleanText(b.dlNo, 40).length < 4) throw bad('BAD_DL', 'Enter the driving licence number.');
+  }
+
+  const userId = `u-${crypto.randomUUID()}`;
+  const salt = randomSalt();
+  const hash = await hashPassword(password, salt);
+  const now = Date.now();
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT INTO users (id, name, phone, role, dob, state_code, password_salt, password_hash, blocked, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
+    ).bind(userId, name, phone, role, dob, stateCode, salt, hash, now),
+  ];
+
+  if (role === 'shop') {
+    const s = (b as any).__shop;
+    const color = SHOP_COLORS[Math.floor(Math.random() * SHOP_COLORS.length)];
+    statements.push(
+      c.env.DB.prepare(
+        `INSERT INTO shops (id, owner_id, name, area, address, licence_no, phone, state_code, lat, lng, is_open, status, rating, prep_mins, color, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'APPROVED', 4.5, 12, ?, ?)`,
+      ).bind(shopId, userId, s.shopName, s.area, s.address, s.licenceNo, phone, stateCode, lat, lng, color, now),
+    );
+  }
+  if (role === 'rider') {
+    statements.push(
+      c.env.DB.prepare(
+        `INSERT INTO riders (user_id, vehicle_no, dl_no, is_online, status, created_at)
+         VALUES (?, ?, ?, 0, 'APPROVED', ?)`,
+      ).bind(userId, cleanText(b.vehicleNo, 24).toUpperCase(), cleanText(b.dlNo, 40).toUpperCase(), now),
+    );
+  }
+
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    const text = String(error);
+    if (/UNIQUE|constraint/i.test(text)) throw new HttpError(409, 'PHONE_EXISTS', 'This phone number is already registered. Please log in.');
+    throw error;
+  }
+
+  await setSession(c, userId);
+  const row = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<UserRow>();
+  return c.json({ user: await fullUser(c.env, row!) });
+});
+
+app.post('/api/auth/login', async (c) => {
+  const b = await body(c);
+  const phone = cleanText(b.phone, 14);
+  const password = typeof b.password === 'string' ? b.password : '';
+  if (!phone || !password) throw bad('BAD_LOGIN', 'Enter your phone number and password.');
+
+  const row = await c.env.DB.prepare('SELECT * FROM users WHERE phone = ?').bind(phone).first<UserRow & { password_salt: string; password_hash: string; blocked: number }>();
+  if (!row) throw new HttpError(401, 'WRONG_LOGIN', 'Phone number or password is wrong.');
+  const hash = await hashPassword(password, row.password_salt);
+  if (!safeEqual(hash, row.password_hash)) throw new HttpError(401, 'WRONG_LOGIN', 'Phone number or password is wrong.');
+  if (row.blocked) throw new HttpError(403, 'ACCOUNT_BLOCKED', 'This account is blocked. Contact support.');
+
+  await setSession(c, row.id);
+  return c.json({ user: await fullUser(c.env, row) });
+});
+
+app.post('/api/auth/logout', async (c) => {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (token) {
+    const hash = await sha256Hex(token);
+    await c.env.DB.prepare('DELETE FROM sessions WHERE token_hash = ?').bind(hash).run();
+  }
+  deleteCookie(c, SESSION_COOKIE, { path: '/' });
+  return c.json({ ok: true });
+});
+
+app.get('/api/auth/me', requireAuth, async (c) => {
+  return c.json({ user: await fullUser(c.env, c.get('user')) });
+});
+
+/* ------------------------------------------------------------------ */
+/* Customer: home, addresses, orders                                    */
+/* ------------------------------------------------------------------ */
+
+app.get('/api/home', requireAuth, async (c) => {
+  const user = c.get('user');
+  await expireStaleOrders(c.env);
+  const rules = await readRules(c.env, user.state_code || 'AP');
+
+  const addrRows = await c.env.DB.prepare(
+    'SELECT * FROM addresses WHERE user_id = ? ORDER BY is_default DESC, created_at ASC',
+  ).bind(user.id).all<any>();
+  const addresses: Address[] = await Promise.all((addrRows.results ?? []).map(mapAddress));
+  const center = addresses[0] ? { lat: addresses[0].lat, lng: addresses[0].lng } : DEFAULT_CENTER;
+
+  const [shopRows, productRows, activeRows] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT s.*, (SELECT COUNT(*) FROM products p WHERE p.shop_id = s.id AND p.is_active = 1) AS product_count
+       FROM shops s WHERE s.status = 'APPROVED' ORDER BY s.is_open DESC, s.rating DESC`,
+    ).all<any>(),
+    c.env.DB.prepare(
+      `SELECT p.*, b.name AS brand_name, b.category, s.name AS shop_name
+       FROM products p JOIN brands b ON b.id = p.brand_id JOIN shops s ON s.id = p.shop_id
+       WHERE p.is_active = 1 AND b.approved = 1 AND s.status = 'APPROVED'
+       ORDER BY b.name, p.size_ml`,
+    ).all<any>(),
+    loadOrderRows(
+      c.env,
+      `o.customer_id = ? AND o.status IN ('PLACED','ACCEPTED','PACKED','RIDER_ASSIGNED','PICKED_UP','ARRIVED')`,
+      [user.id], 5,
+    ),
+  ]);
+
+  const productsBy = new Map<string, Product[]>();
+  for (const row of productRows.results ?? []) {
+    const p = mapProduct(row);
+    const list = productsBy.get(p.shopId) ?? [];
+    list.push(p);
+    productsBy.set(p.shopId, list);
+  }
+
+  const shops: Shop[] = (shopRows.results ?? []).map((row: any) => {
+    const products = productsBy.get(row.id) ?? [];
+    const dist = haversineKm(center, { lat: Number(row.lat), lng: Number(row.lng) });
+    return {
+      id: row.id,
+      ownerId: row.owner_id,
+      name: row.name,
+      area: row.area,
+      address: row.address,
+      phone: row.phone ?? undefined,
+      rating: Number(row.rating),
+      prepMins: Number(row.prep_mins),
+      isOpen: Boolean(row.is_open),
+      status: row.status,
+      lat: Number(row.lat),
+      lng: Number(row.lng),
+      color: row.color,
+      distanceKm: Math.round(dist * 10) / 10,
+      etaMins: Number(row.prep_mins) + travelMins(dist),
+      products,
+    };
+  }).sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || a.distanceKm - b.distanceKm);
+
+  const activeOrders = await loadOrders(c.env, activeRows, { id: user.id, role: user.role });
+
+  const data: HomeData = {
+    user: await fullUser(c.env, user),
+    rules,
+    shops,
+    addresses,
+    activeOrders,
+    defaultCoords: center,
+  };
+  return c.json(data);
+});
+
+app.post('/api/addresses', requireAuth, async (c) => {
+  const user = c.get('user');
+  const b = await body(c);
+  const label = cleanText(b.label, 20) || 'Home';
+  const line = cleanText(b.line, 180);
+  const landmark = cleanText(b.landmark, 120);
+  if (line.length < 6) throw bad('BAD_ADDRESS', 'Enter your house number and street.');
+  if (!validCoord(b.lat, b.lng)) throw bad('BAD_COORDS', 'Address map location is not valid.');
+  const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM addresses WHERE user_id = ?').bind(user.id).first<{ n: number }>();
+  const isDefault = (count?.n ?? 0) === 0 ? 1 : 0;
+  const id = `addr-${crypto.randomUUID()}`;
+  await c.env.DB.prepare(
+    `INSERT INTO addresses (id, user_id, label, line, landmark, lat, lng, is_default, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(id, user.id, label, line, landmark, Number(b.lat), Number(b.lng), isDefault, Date.now()).run();
+  const rows = await c.env.DB.prepare('SELECT * FROM addresses WHERE user_id = ? ORDER BY is_default DESC, created_at ASC').bind(user.id).all<any>();
+  return c.json({ addresses: await Promise.all((rows.results ?? []).map(mapAddress)) });
+});
+
+app.delete('/api/addresses/:id', requireAuth, async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const address = await c.env.DB.prepare('SELECT * FROM addresses WHERE id = ? AND user_id = ?').bind(id, user.id).first<any>();
+  if (!address) throw new HttpError(404, 'NOT_FOUND', 'Address not found.');
+  await c.env.DB.prepare('DELETE FROM addresses WHERE id = ? AND user_id = ?').bind(id, user.id).run();
+  if (address.is_default) {
+    const next = await c.env.DB.prepare('SELECT id FROM addresses WHERE user_id = ? ORDER BY created_at ASC LIMIT 1').bind(user.id).first<{ id: string }>();
+    if (next) await c.env.DB.prepare('UPDATE addresses SET is_default = 1 WHERE id = ?').bind(next.id).run();
+  }
+  const rows = await c.env.DB.prepare('SELECT * FROM addresses WHERE user_id = ? ORDER BY is_default DESC, created_at ASC').bind(user.id).all<any>();
+  return c.json({ addresses: await Promise.all((rows.results ?? []).map(mapAddress)) });
+});
+
+app.get('/api/orders/mine', requireAuth, async (c) => {
+  const user = c.get('user');
+  await expireStaleOrders(c.env);
+  const rows = await loadOrderRows(c.env, 'o.customer_id = ?', [user.id], 60);
+  return c.json({ orders: await loadOrders(c.env, rows, { id: user.id, role: user.role }) });
+});
+
+app.post('/api/orders', requireAuth, async (c) => {
+  const user = c.get('user');
+  if (user.role !== 'customer') throw new HttpError(403, 'FORBIDDEN', 'Only customer accounts can place orders.');
+  const b = await body(c);
+  const shopId = cleanText(b.shopId, 80);
+  const addressId = cleanText(b.addressId, 80);
+  const payMethod = b.payMethod === 'UPI' ? 'UPI' : b.payMethod === 'CASH' ? 'CASH' : null;
+  const idempotencyKey = cleanText(b.idempotencyKey, 100) || randomToken(12);
+  if (!payMethod) throw bad('BAD_PAYMENT', 'Choose Cash or UPI at door.');
+  if (!Array.isArray(b.items) || b.items.length === 0 || b.items.length > 30) throw bad('BAD_CART', 'Your cart is empty.');
+
+  await expireStaleOrders(c.env);
+
+  const existing = await c.env.DB.prepare(
+    'SELECT id FROM orders WHERE customer_id = ? AND idempotency_key = ?',
+  ).bind(user.id, idempotencyKey).first<{ id: string }>();
+  if (existing) return c.json({ orderId: existing.id, duplicate: true });
+
+  const shop = await c.env.DB.prepare('SELECT * FROM shops WHERE id = ?').bind(shopId).first<any>();
+  if (!shop) throw new HttpError(404, 'SHOP_NOT_FOUND', 'This shop does not exist.');
+  if (shop.status !== 'APPROVED') throw new HttpError(409, 'SHOP_CLOSED', 'This shop is not approved yet.');
+  if (!shop.is_open) throw new HttpError(409, 'SHOP_CLOSED', 'This shop is closed right now. Choose another shop.');
+
+  const now = Date.now();
+  const ist = istAt(now);
+  const rules = await readRules(c.env, shop.state_code || 'AP');
+  if (!rules.deliveryEnabled) throw new HttpError(409, 'NOT_ALLOWED_IN_STATE', 'Delivery is switched off in this state right now.');
+  if (!user.dob || ageOnDay(user.dob, ist.day) < rules.minAge) {
+    throw new HttpError(403, 'AGE_NOT_ELIGIBLE', `You must be at least ${rules.minAge} years old to order.`);
+  }
+  if (!inSaleWindow(ist.minutes, rules.openTime, rules.closeTime)) {
+    throw new HttpError(409, 'OUTSIDE_SALE_HOURS', `Orders are allowed only between ${rules.openTime} and ${rules.closeTime}.`);
+  }
+  if (rules.dryDays.includes(ist.day)) throw new HttpError(409, 'DRY_DAY', 'Today is a dry day. Orders are not allowed.');
+
+  const address = await c.env.DB.prepare('SELECT * FROM addresses WHERE id = ? AND user_id = ?').bind(addressId, user.id).first<any>();
+  if (!address) throw bad('BAD_ADDRESS', 'Select a delivery address.');
+
+  const qtyBy = new Map<string, number>();
+  for (const item of b.items) {
+    const pid = cleanText(item?.productId, 100);
+    const qty = Number(item?.qty);
+    if (!pid || !Number.isInteger(qty) || qty < 1 || qty > 12) throw bad('BAD_CART', 'Cart has an invalid quantity.');
+    qtyBy.set(pid, (qtyBy.get(pid) ?? 0) + qty);
+    if ((qtyBy.get(pid) ?? 0) > 12) throw bad('BAD_CART', 'Too many bottles of one item.');
+  }
+  const ids = Array.from(qtyBy.keys());
+  const placeholders = ids.map(() => '?').join(',');
+  const prodRows = await c.env.DB.prepare(
+    `SELECT p.*, b.name AS brand_name, b.category, b.approved AS brand_approved
+     FROM products p JOIN brands b ON b.id = p.brand_id
+     WHERE p.shop_id = ? AND p.id IN (${placeholders})`,
+  ).bind(shopId, ...ids).all<any>();
+  const products = prodRows.results ?? [];
+  if (products.length !== ids.length) throw bad('BAD_CART', 'Some items are not sold by this shop.');
+
+  let itemsTotal = 0;
+  let beer = 0;
+  let spirit = 0;
+  const lines: { product: any; qty: number }[] = [];
+  for (const p of products) {
+    const qty = qtyBy.get(p.id)!;
+    if (!p.is_active || !p.brand_approved) throw new HttpError(409, 'ITEM_UNAVAILABLE', `${p.brand_name} is not available right now.`);
+    if (Number(p.stock) < qty) throw new HttpError(409, 'OUT_OF_STOCK', `${p.brand_name} ${p.size_ml}ml has only ${p.stock} left.`);
+    if (p.category === 'beer') beer += qty; else spirit += qty;
+    itemsTotal += Number(p.price) * qty;
+    lines.push({ product: p, qty });
+  }
+  if (beer > rules.maxBeer) throw new HttpError(409, 'QUANTITY_LIMIT', `Maximum ${rules.maxBeer} beer bottles per order.`);
+  if (spirit > rules.maxSpirit) throw new HttpError(409, 'QUANTITY_LIMIT', `Maximum ${rules.maxSpirit} spirit or wine bottles per order.`);
+
+  const total = itemsTotal + DELIVERY_FEE + PLATFORM_FEE;
+  const shopShare = Math.round(itemsTotal * (1 - SHOP_COMMISSION));
+  const riderShare = DELIVERY_FEE;
+  const platformShare = total - shopShare - riderShare;
+  const orderId = `ord-${crypto.randomUUID()}`;
+  const code = String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
+
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT INTO orders (id, customer_id, shop_id, status, drop_text, drop_landmark, drop_lat, drop_lng, drop_phone,
+         items_total, delivery_fee, platform_fee, total, pay_method, paid, idempotency_key, created_at)
+       VALUES (?, ?, ?, 'PLACED', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)`,
+    ).bind(
+      orderId, user.id, shopId, address.line, address.landmark ?? '', Number(address.lat), Number(address.lng),
+      user.phone, itemsTotal, DELIVERY_FEE, PLATFORM_FEE, total, payMethod, idempotencyKey, now,
+    ),
+    ...lines.map(({ product, qty }) =>
+      c.env.DB.prepare(
+        `INSERT INTO order_items (order_id, product_id, brand_name, category, size_ml, qty, unit_price)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+      ).bind(orderId, product.id, product.brand_name, product.category, Number(product.size_ml), qty, Number(product.price)),
+    ),
+    ...lines.map(({ product, qty }) =>
+      c.env.DB.prepare('UPDATE products SET stock = stock - ? WHERE id = ? AND shop_id = ?').bind(qty, product.id, shopId),
+    ),
+    c.env.DB.prepare('INSERT INTO delivery_codes (order_id, customer_id, code, attempts) VALUES (?, ?, ?, 0)').bind(orderId, user.id, code),
+    c.env.DB.prepare(
+      'INSERT INTO ledger (order_id, shop_share, rider_share, platform_share, cash_collected, settled, created_at) VALUES (?, ?, ?, ?, 0, 0, ?)',
+    ).bind(orderId, shopShare, riderShare, platformShare, now),
+  ];
+
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    const text = String(error);
+    if (/idempotency|UNIQUE constraint failed: orders\.customer_id/i.test(text)) {
+      const again = await c.env.DB.prepare('SELECT id FROM orders WHERE customer_id = ? AND idempotency_key = ?').bind(user.id, idempotencyKey).first<{ id: string }>();
+      if (again) return c.json({ orderId: again.id, duplicate: true });
+    }
+    if (/CHECK constraint|stock|constraint failed/i.test(text)) {
+      throw new HttpError(409, 'OUT_OF_STOCK', 'A bottle just sold out. Please review your cart and try again.');
+    }
+    throw error;
+  }
+
+  return c.json({ orderId, total });
+});
+
+app.get('/api/orders/:id', requireAuth, async (c) => {
+  const user = c.get('user');
+  await expireStaleOrders(c.env);
+  const order = await loadOrder(c.env, c.req.param('id'), { id: user.id, role: user.role });
+  if (!order) throw new HttpError(404, 'NOT_FOUND', 'Order not found.');
+  let allowed = false;
+  if (user.role === 'customer') allowed = order.customerId === user.id;
+  else if (user.role === 'rider') allowed = order.riderId === user.id;
+  else if (user.role === 'admin') allowed = true;
+  else if (user.role === 'shop') {
+    const shop = await c.env.DB.prepare('SELECT owner_id FROM shops WHERE id = ?').bind(order.shopId).first<{ owner_id: string }>();
+    allowed = shop?.owner_id === user.id;
+  }
+  if (!allowed) throw new HttpError(403, 'FORBIDDEN', 'You cannot view this order.');
+  return c.json({ order });
+});
+
+app.post('/api/orders/:id/cancel', requireAuth, async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const b = await body(c).catch(() => ({} as any));
+  const reason = cleanText(b.reason, 120) || 'Cancelled by customer';
+  const res = await c.env.DB.prepare(
+    `UPDATE orders SET status = 'CANCELLED', cancel_reason = ?
+     WHERE id = ? AND customer_id = ? AND status = 'PLACED'`,
+  ).bind(reason, id, user.id).run();
+  if (!res.meta.changes) throw new HttpError(409, 'NOT_ALLOWED', 'The shop already responded. This order can no longer be cancelled.');
+  const order = await loadOrder(c.env, id, { id: user.id, role: user.role });
+  return c.json({ order });
+});
+
+app.post('/api/orders/:id/report', requireAuth, async (c) => {
+  const user = c.get('user');
+  const id = c.req.param('id');
+  const order = await c.env.DB.prepare('SELECT id, customer_id FROM orders WHERE id = ?').bind(id).first<{ id: string; customer_id: string }>();
+  if (!order || order.customer_id !== user.id) throw new HttpError(404, 'NOT_FOUND', 'Order not found.');
+  const b = await body(c);
+  const category = cleanText(b.category, 40) || 'Other';
+  const note = cleanText(b.note, 400);
+  if (note.length < 3) throw bad('BAD_REPORT', 'Tell us what went wrong.');
+  await c.env.DB.prepare(
+    'INSERT INTO problem_reports (id, order_id, user_id, category, note, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)',
+  ).bind(`rep-${crypto.randomUUID()}`, id, user.id, category, note, 'OPEN', Date.now()).run();
+  return c.json({ ok: true });
+});
+
+/* ------------------------------------------------------------------ */
+/* Shop panel                                                           */
+/* ------------------------------------------------------------------ */
+
+async function ownedShop(c: Ctx) {
+  const user = c.get('user');
+  return c.env.DB.prepare('SELECT * FROM shops WHERE owner_id = ?').bind(user.id).first<any>();
+}
+
+app.get('/api/shop/overview', requireAuth, async (c) => {
+  const user = needRole(c, ['shop']);
+  const shop = await ownedShop(c);
+  const empty: ShopOverview = {
+    pending: true, shop: null, orders: [], products: [], brands: [],
+    stats: { todayOrders: 0, todaySales: 0, todayShare: 0, pendingSettlement: 0, lowStock: 0, pendingCount: 0, preparingCount: 0 },
+    serverNow: Date.now(),
+  };
+  if (!shop) return c.json(empty);
+  const shopInfo = {
+    id: shop.id, name: shop.name, area: shop.area, address: shop.address, licenceNo: shop.licence_no,
+    isOpen: Boolean(shop.is_open), status: shop.status, lat: Number(shop.lat), lng: Number(shop.lng),
+    rating: Number(shop.rating), prepMins: Number(shop.prep_mins),
+  };
+  if (shop.status !== 'APPROVED') {
+    return c.json({ ...empty, shop: shopInfo, pendingStatus: shop.status } satisfies ShopOverview);
+  }
+
+  await expireStaleOrders(c.env);
+  const [orderRows, prodRows, brandRows] = await Promise.all([
+    loadOrderRows(c.env, 'o.shop_id = ?', [shop.id], 80),
+    c.env.DB.prepare(
+      `SELECT p.*, b.name AS brand_name, b.category FROM products p JOIN brands b ON b.id = p.brand_id
+       WHERE p.shop_id = ? ORDER BY b.category, b.name, p.size_ml`,
+    ).bind(shop.id).all<any>(),
+    c.env.DB.prepare('SELECT id, name, category, approved FROM brands WHERE approved = 1 ORDER BY category, name').all<any>(),
+  ]);
+  const viewer: Viewer = { id: user.id, role: 'shop' };
+  const orders = await loadOrders(c.env, orderRows, viewer);
+  const products = (prodRows.results ?? []).map(mapProduct);
+  const today = istNow().day;
+
+  let todayOrders = 0;
+  let todaySales = 0;
+  let todayShare = 0;
+  let pendingSettlement = 0;
+  for (const o of orders) {
+    if (istAt(o.createdAt).day === today && !['REJECTED', 'CANCELLED'].includes(o.status)) todayOrders++;
+    if (o.status === 'DELIVERED' && o.deliveredAt && istAt(o.deliveredAt).day === today) {
+      todaySales += o.itemsTotal;
+      todayShare += Math.round(o.itemsTotal * (1 - SHOP_COMMISSION));
+    }
+    if (o.status === 'DELIVERED' && !o.settled) pendingSettlement += Math.round(o.itemsTotal * (1 - SHOP_COMMISSION));
+  }
+
+  const data: ShopOverview = {
+    pending: false,
+    shop: shopInfo,
+    orders,
+    products,
+    brands: (brandRows.results ?? []).map((b: any) => ({ id: b.id, name: b.name, category: b.category, approved: Boolean(b.approved) })),
+    stats: {
+      todayOrders,
+      todaySales,
+      todayShare,
+      pendingSettlement,
+      lowStock: products.filter((p) => p.isActive && p.stock <= 3).length,
+      pendingCount: orders.filter((o) => o.status === 'PLACED').length,
+      preparingCount: orders.filter((o) => o.status === 'ACCEPTED').length,
+    },
+    serverNow: Date.now(),
+  };
+  return c.json(data);
+});
+
+app.patch('/api/shop/settings', requireAuth, async (c) => {
+  needRole(c, ['shop']);
+  const shop = await ownedShop(c);
+  if (!shop) throw new HttpError(404, 'NO_SHOP', 'No shop is linked to this account.');
+  if (shop.status !== 'APPROVED') throw new HttpError(403, 'NOT_APPROVED', 'Your shop is not approved yet.');
+  const b = await body(c);
+  const isOpen = b.isOpen ? 1 : 0;
+  await c.env.DB.prepare('UPDATE shops SET is_open = ? WHERE id = ?').bind(isOpen, shop.id).run();
+  return c.json({ isOpen: Boolean(isOpen) });
+});
+
+type ShopAction = 'accept' | 'reject' | 'pack' | 'return';
+
+app.post('/api/shop/orders/:id/:action', requireAuth, async (c) => {
+  needRole(c, ['shop']);
+  const shop = await ownedShop(c);
+  if (!shop || shop.status !== 'APPROVED') throw new HttpError(403, 'NOT_APPROVED', 'Your shop is not approved.');
+  const id = c.req.param('id');
+  const action = c.req.param('action') as ShopAction;
+  if (!['accept', 'reject', 'pack', 'return'].includes(action)) throw new HttpError(404, 'NOT_FOUND', 'Unknown action.');
+  await expireStaleOrders(c.env);
+  const now = Date.now();
+  let res: D1Result;
+
+  if (action === 'accept') {
+    res = await c.env.DB.prepare(
+      `UPDATE orders SET status = 'ACCEPTED', accepted_at = ? WHERE id = ? AND shop_id = ? AND status = 'PLACED'`,
+    ).bind(now, id, shop.id).run();
+    if (!res.meta.changes) throw new HttpError(409, 'NOT_ALLOWED', 'This order is no longer waiting for acceptance.');
+  } else if (action === 'reject') {
+    const b = await body(c).catch(() => ({} as any));
+    const reason = cleanText(b.reason, 140) || 'Shop rejected the order';
+    res = await c.env.DB.prepare(
+      `UPDATE orders SET status = 'REJECTED', reject_reason = ? WHERE id = ? AND shop_id = ? AND status = 'PLACED'`,
+    ).bind(reason, id, shop.id).run();
+    if (!res.meta.changes) throw new HttpError(409, 'NOT_ALLOWED', 'This order is no longer waiting for acceptance.');
+  } else if (action === 'pack') {
+    res = await c.env.DB.prepare(
+      `UPDATE orders SET status = 'PACKED', packed_at = ? WHERE id = ? AND shop_id = ? AND status = 'ACCEPTED'`,
+    ).bind(now, id, shop.id).run();
+    if (!res.meta.changes) throw new HttpError(409, 'NOT_ALLOWED', 'Only accepted orders can be packed.');
+  } else {
+    res = await c.env.DB.prepare(
+      `UPDATE orders SET status = 'RETURNED' WHERE id = ? AND shop_id = ? AND status = 'DELIVERY_FAILED'`,
+    ).bind(id, shop.id).run();
+    if (!res.meta.changes) throw new HttpError(409, 'NOT_ALLOWED', 'This order is not waiting for a return.');
+  }
+  const order = await loadOrder(c.env, id, { id: c.get('user').id, role: 'shop' });
+  return c.json({ order });
+});
+
+app.post('/api/shop/products', requireAuth, async (c) => {
+  needRole(c, ['shop']);
+  const shop = await ownedShop(c);
+  if (!shop || shop.status !== 'APPROVED') throw new HttpError(403, 'NOT_APPROVED', 'Your shop is not approved.');
+  const b = await body(c);
+  const brandId = cleanText(b.brandId, 80);
+  const sizeMl = Number(b.sizeMl);
+  const mrp = Math.round(Number(b.mrp));
+  const price = Math.round(Number(b.price));
+  const stock = Math.max(0, Math.floor(Number(b.stock)));
+  if (!brandId) throw bad('BAD_BRAND', 'Choose a brand.');
+  if (![180, 375, 650, 750, 1000].includes(sizeMl)) throw bad('BAD_SIZE', 'Choose a valid bottle size.');
+  if (!(mrp > 0) || !(price > 0)) throw bad('BAD_PRICE', 'Enter a valid MRP and selling price.');
+  if (price > mrp) throw bad('PRICE_ABOVE_MRP', 'Selling price cannot be more than MRP.');
+  if (!Number.isFinite(stock) || stock > 500) throw bad('BAD_STOCK', 'Enter a valid stock count.');
+  const brand = await c.env.DB.prepare('SELECT id FROM brands WHERE id = ? AND approved = 1').bind(brandId).first();
+  if (!brand) throw bad('BAD_BRAND', 'This brand is not approved.');
+
+  const id = `${shop.id}-${brandId}-${sizeMl}`;
+  await c.env.DB.prepare(
+    `INSERT INTO products (id, shop_id, brand_id, size_ml, mrp, price, stock, is_active)
+     VALUES (?, ?, ?, ?, ?, ?, ?, 1)
+     ON CONFLICT(shop_id, brand_id, size_ml) DO UPDATE SET
+       stock = products.stock + excluded.stock, mrp = excluded.mrp, price = excluded.price, is_active = 1`,
+  ).bind(id, shop.id, brandId, sizeMl, mrp, price, stock).run();
+  const row = await c.env.DB.prepare(
+    `SELECT p.*, b.name AS brand_name, b.category FROM products p JOIN brands b ON b.id = p.brand_id
+     WHERE p.shop_id = ? AND p.brand_id = ? AND p.size_ml = ?`,
+  ).bind(shop.id, brandId, sizeMl).first<any>();
+  return c.json({ product: mapProduct(row) });
+});
+
+app.patch('/api/shop/products/:id', requireAuth, async (c) => {
+  needRole(c, ['shop']);
+  const shop = await ownedShop(c);
+  if (!shop || shop.status !== 'APPROVED') throw new HttpError(403, 'NOT_APPROVED', 'Your shop is not approved.');
+  const id = c.req.param('id');
+  const product = await c.env.DB.prepare('SELECT * FROM products WHERE id = ? AND shop_id = ?').bind(id, shop.id).first<any>();
+  if (!product) throw new HttpError(404, 'NOT_FOUND', 'Item not found in your shop.');
+  const b = await body(c);
+  const stock = b.stock === undefined ? Number(product.stock) : Number(b.stock);
+  const price = b.price === undefined ? Number(product.price) : Math.round(Number(b.price));
+  const mrp = b.mrp === undefined ? Number(product.mrp) : Math.round(Number(b.mrp));
+  const isActive = b.isActive === undefined ? Number(product.is_active) : b.isActive ? 1 : 0;
+  if (!Number.isInteger(stock) || stock < 0 || stock > 500) throw bad('BAD_STOCK', 'Stock must be between 0 and 500.');
+  if (!(price > 0) || !(mrp > 0)) throw bad('BAD_PRICE', 'Enter a valid price.');
+  if (price > mrp) throw bad('PRICE_ABOVE_MRP', 'Selling price cannot be more than MRP.');
+  await c.env.DB.prepare('UPDATE products SET stock = ?, price = ?, mrp = ?, is_active = ? WHERE id = ? AND shop_id = ?')
+    .bind(stock, price, mrp, isActive, id, shop.id).run();
+  const row = await c.env.DB.prepare(
+    `SELECT p.*, b.name AS brand_name, b.category FROM products p JOIN brands b ON b.id = p.brand_id WHERE p.id = ?`,
+  ).bind(id).first<any>();
+  return c.json({ product: mapProduct(row) });
+});
+
+app.post('/api/shop/brands', requireAuth, async (c) => {
+  needRole(c, ['shop']);
+  const b = await body(c);
+  const name = cleanText(b.name, 60);
+  const category = cleanText(b.category, 20) as Category;
+  if (name.length < 2) throw bad('BAD_BRAND', 'Enter the brand name.');
+  if (!CATEGORIES.some((x) => x.id === category)) throw bad('BAD_CATEGORY', 'Choose a valid category.');
+  const existing = await c.env.DB.prepare('SELECT id, name, category, approved FROM brands WHERE name = ? COLLATE NOCASE').bind(name).first<any>();
+  if (existing) {
+    if (!existing.approved) {
+      await c.env.DB.prepare('UPDATE brands SET approved = 1 WHERE id = ?').bind(existing.id).run();
+    }
+    return c.json({ brand: { id: existing.id, name: existing.name, category: existing.category, approved: true }, pending: false });
+  }
+  const id = `brand-${crypto.randomUUID()}`;
+  await c.env.DB.prepare('INSERT INTO brands (id, name, category, approved, created_at) VALUES (?, ?, ?, 1, ?)').bind(id, name, category, Date.now()).run();
+  return c.json({ brand: { id, name, category, approved: true }, pending: false });
+});
+
+/* ------------------------------------------------------------------ */
+/* Rider panel                                                          */
+/* ------------------------------------------------------------------ */
+
+app.get('/api/rider/overview', requireAuth, async (c) => {
+  const user = needRole(c, ['rider']);
+  const riderRow = await c.env.DB.prepare(
+    `SELECT r.*, u.name, u.phone FROM riders r JOIN users u ON u.id = r.user_id WHERE r.user_id = ?`,
+  ).bind(user.id).first<any>();
+  const empty: RiderOverview = {
+    pending: true, rider: null, available: [], activeOrders: [], completedToday: [],
+    earnings: { todayDeliveries: 0, todayFees: 0, cashCollected: 0, upiCollected: 0, shopDue: 0, platformDue: 0, weekFees: 0 },
+    serverNow: Date.now(),
+  };
+  if (!riderRow) return c.json(empty);
+  const riderInfo = {
+    id: riderRow.user_id, name: riderRow.name, phone: riderRow.phone, vehicleNo: riderRow.vehicle_no,
+    isOnline: Boolean(riderRow.is_online), status: riderRow.status as 'PENDING' | 'APPROVED' | 'BLOCKED',
+    lat: riderRow.lat === null ? null : Number(riderRow.lat),
+    lng: riderRow.lng === null ? null : Number(riderRow.lng),
+    lastSeen: riderRow.last_seen === null ? null : Number(riderRow.last_seen),
+  };
+  if (riderRow.status !== 'APPROVED') return c.json({ ...empty, rider: riderInfo, pendingStatus: riderRow.status } satisfies RiderOverview);
+
+  await expireStaleOrders(c.env);
+  const riderPos = riderInfo.lat !== null && riderInfo.lng !== null ? { lat: riderInfo.lat, lng: riderInfo.lng } : DEFAULT_CENTER;
+
+  const [availableRows, activeRows, doneRows] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT o.*, s.name AS shop_name, s.area AS shop_area, s.lat AS shop_lat, s.lng AS shop_lng,
+              (SELECT COALESCE(SUM(qty), 0) FROM order_items WHERE order_id = o.id) AS items_count
+       FROM orders o JOIN shops s ON s.id = o.shop_id
+       WHERE o.status = 'PACKED' AND o.rider_id IS NULL ORDER BY o.packed_at ASC LIMIT 30`,
+    ).all<any>(),
+    loadOrderRows(c.env, `o.rider_id = ? AND o.status IN ('RIDER_ASSIGNED','PICKED_UP','ARRIVED')`, [user.id], 10),
+    loadOrderRows(c.env, `o.rider_id = ? AND o.status = 'DELIVERED'`, [user.id], 80, 'o.delivered_at DESC'),
+  ]);
+
+  const available: RiderAvailableOrder[] = (availableRows.results ?? []).map((row: any) => {
+    const shop = { lat: Number(row.shop_lat), lng: Number(row.shop_lng) };
+    const drop = { lat: Number(row.drop_lat), lng: Number(row.drop_lng) };
+    return {
+      id: row.id,
+      shopId: row.shop_id,
+      shopName: row.shop_name,
+      shopArea: row.shop_area,
+      shopLat: shop.lat,
+      shopLng: shop.lng,
+      dropArea: row.drop_landmark || row.drop_text.split(',').slice(-1)[0]?.trim() || 'Customer area',
+      itemsCount: Number(row.items_count),
+      fee: Number(row.delivery_fee),
+      total: Number(row.total),
+      payMethod: row.pay_method,
+      packedAt: Number(row.packed_at),
+      distanceToShopKm: Math.round(haversineKm(riderPos, shop) * 10) / 10,
+      dropDistanceKm: Math.round(haversineKm(shop, drop) * 10) / 10,
+    };
+  }).sort((a, b) => a.distanceToShopKm - b.distanceToShopKm);
+
+  const viewer: Viewer = { id: user.id, role: 'rider' };
+  const [activeOrders, completed] = await Promise.all([
+    loadOrders(c.env, activeRows, viewer),
+    loadOrders(c.env, doneRows, viewer),
+  ]);
+
+  const today = istNow().day;
+  const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
+  let todayFees = 0;
+  let cashCollected = 0;
+  let upiCollected = 0;
+  let shopDue = 0;
+  let platformDue = 0;
+  let weekFees = 0;
+  const completedToday: Order[] = [];
+  for (const o of completed) {
+    const deliveredAt = o.deliveredAt ?? 0;
+    if (deliveredAt >= weekStart) weekFees += DELIVERY_FEE;
+    if (istAt(deliveredAt).day !== today) continue;
+    completedToday.push(o);
+    todayFees += DELIVERY_FEE;
+    const shopShare = Math.round(o.itemsTotal * (1 - SHOP_COMMISSION));
+    if (o.payMethod === 'CASH') {
+      cashCollected += o.total;
+      shopDue += shopShare;
+      platformDue += o.total - shopShare - DELIVERY_FEE;
+    } else {
+      upiCollected += o.total;
+    }
+  }
+
+  const data: RiderOverview = {
+    pending: false,
+    rider: riderInfo,
+    available,
+    activeOrders,
+    completedToday,
+    earnings: {
+      todayDeliveries: completedToday.length,
+      todayFees,
+      cashCollected,
+      upiCollected,
+      shopDue,
+      platformDue,
+      weekFees,
+    },
+    serverNow: Date.now(),
+  };
+  return c.json(data);
+});
+
+app.patch('/api/rider/status', requireAuth, async (c) => {
+  needRole(c, ['rider']);
+  const rider = await c.env.DB.prepare('SELECT status FROM riders WHERE user_id = ?').bind(c.get('user').id).first<{ status: string }>();
+  if (!rider) throw new HttpError(404, 'NO_RIDER', 'No rider profile is linked to this account.');
+  if (rider.status !== 'APPROVED') throw new HttpError(403, 'NOT_APPROVED', 'Your rider account is not approved yet.');
+  const b = await body(c);
+  const isOnline = b.isOnline ? 1 : 0;
+  await c.env.DB.prepare('UPDATE riders SET is_online = ? WHERE user_id = ?').bind(isOnline, c.get('user').id).run();
+  return c.json({ isOnline: Boolean(isOnline) });
+});
+
+app.post('/api/rider/location', requireAuth, async (c) => {
+  const user = needRole(c, ['rider']);
+  const b = await body(c);
+  if (!validCoord(b.lat, b.lng)) throw bad('BAD_COORDS', 'Location is not valid.');
+  const res = await c.env.DB.prepare(
+    `UPDATE riders SET lat = ?, lng = ?, last_seen = ? WHERE user_id = ? AND status = 'APPROVED' AND is_online = 1`,
+  ).bind(Number(b.lat), Number(b.lng), Date.now(), user.id).run();
+  return c.json({ ok: true, updated: Boolean(res.meta.changes) });
+});
+
+app.post('/api/rider/orders/:id/claim', requireAuth, async (c) => {
+  const user = needRole(c, ['rider']);
+  const rider = await c.env.DB.prepare('SELECT status, is_online FROM riders WHERE user_id = ?').bind(user.id).first<{ status: string; is_online: number }>();
+  if (!rider || rider.status !== 'APPROVED') throw new HttpError(403, 'NOT_APPROVED', 'Your rider account is not approved.');
+  if (!rider.is_online) throw new HttpError(409, 'OFFLINE', 'Go online before accepting an order.');
+  const id = c.req.param('id');
+  await expireStaleOrders(c.env);
+  const active = await c.env.DB.prepare(
+    `SELECT id FROM orders WHERE rider_id = ? AND status IN ('RIDER_ASSIGNED','PICKED_UP','ARRIVED') LIMIT 1`,
+  ).bind(user.id).first<{ id: string }>();
+  if (active) throw new HttpError(409, 'ACTIVE_ORDER', 'Finish your current delivery before accepting another order.');
+  const res = await c.env.DB.prepare(
+    `UPDATE orders SET rider_id = ?, status = 'RIDER_ASSIGNED', assigned_at = ?
+     WHERE id = ? AND status = 'PACKED' AND rider_id IS NULL`,
+  ).bind(user.id, Date.now(), id).run();
+  if (!res.meta.changes) throw new HttpError(409, 'ALREADY_TAKEN', 'Another rider took this order, or it is no longer ready.');
+  const order = await loadOrder(c.env, id, { id: user.id, role: 'rider' });
+  return c.json({ order });
+});
+
+app.post('/api/rider/orders/:id/pickup', requireAuth, async (c) => {
+  const user = needRole(c, ['rider']);
+  const id = c.req.param('id');
+  const res = await c.env.DB.prepare(
+    `UPDATE orders SET status = 'PICKED_UP', picked_at = ? WHERE id = ? AND rider_id = ? AND status = 'RIDER_ASSIGNED'`,
+  ).bind(Date.now(), id, user.id).run();
+  if (!res.meta.changes) throw new HttpError(409, 'NOT_ALLOWED', 'This order is not ready for pickup.');
+  const order = await loadOrder(c.env, id, { id: user.id, role: 'rider' });
+  return c.json({ order });
+});
+
+app.post('/api/rider/orders/:id/arrive', requireAuth, async (c) => {
+  const user = needRole(c, ['rider']);
+  const id = c.req.param('id');
+  const res = await c.env.DB.prepare(
+    `UPDATE orders SET status = 'ARRIVED', arrived_at = ? WHERE id = ? AND rider_id = ? AND status = 'PICKED_UP'`,
+  ).bind(Date.now(), id, user.id).run();
+  if (!res.meta.changes) throw new HttpError(409, 'NOT_ALLOWED', 'Start the trip before marking arrival.');
+  const order = await loadOrder(c.env, id, { id: user.id, role: 'rider' });
+  return c.json({ order });
+});
+
+app.post('/api/rider/orders/:id/fail', requireAuth, async (c) => {
+  const user = needRole(c, ['rider']);
+  const id = c.req.param('id');
+  const b = await body(c);
+  const reason = cleanText(b.reason, 160) || 'Delivery failed at doorstep';
+  const res = await c.env.DB.prepare(
+    `UPDATE orders SET status = 'DELIVERY_FAILED', fail_reason = ?
+     WHERE id = ? AND rider_id = ? AND status IN ('PICKED_UP','ARRIVED')`,
+  ).bind(reason, id, user.id).run();
+  if (!res.meta.changes) throw new HttpError(409, 'NOT_ALLOWED', 'This order cannot be marked failed now.');
+  return c.json({ ok: true });
+});
+
+app.post('/api/rider/orders/:id/complete', requireAuth, async (c) => {
+  const user = needRole(c, ['rider']);
+  const id = c.req.param('id');
+  const b = await body(c);
+  if (b.ageOk !== true) throw bad('CHECK_AGE', 'Check the customer ID and confirm they are 21+.');
+  if (b.paid !== true) throw bad('COLLECT_PAYMENT', 'Confirm the payment before completing delivery.');
+  const entered = cleanText(b.code, 8).replace(/\D/g, '');
+  if (entered.length !== 4) throw bad('BAD_CODE', 'Enter the 4-digit delivery code.');
+
+  const order = await c.env.DB.prepare('SELECT * FROM orders WHERE id = ? AND rider_id = ?').bind(id, user.id).first<any>();
+  if (!order || order.status !== 'ARRIVED') throw new HttpError(409, 'NOT_ALLOWED', 'Mark arrival at the door first.');
+  const codeRow = await c.env.DB.prepare('SELECT * FROM delivery_codes WHERE order_id = ?').bind(id).first<any>();
+  if (!codeRow) throw new HttpError(409, 'NOT_ALLOWED', 'Delivery code is missing for this order.');
+  const attempts = Number(codeRow.attempts);
+  if (attempts >= MAX_CODE_ATTEMPTS) {
+    throw new HttpError(423, 'LOCKED', 'Code is locked after 5 wrong attempts. Contact support for help.', { attemptsLeft: 0 });
+  }
+  if (codeRow.code !== entered) {
+    const next = attempts + 1;
+    await c.env.DB.prepare('UPDATE delivery_codes SET attempts = ? WHERE order_id = ?').bind(next, id).run();
+    const left = MAX_CODE_ATTEMPTS - next;
+    throw new HttpError(400, 'WRONG_CODE', left > 0 ? `Wrong code. ${left} attempt${left === 1 ? '' : 's'} left.` : 'Code locked after 5 wrong attempts. Contact support for help.', { attemptsLeft: left });
+  }
+
+  const now = Date.now();
+  const cash = order.pay_method === 'CASH' ? Number(order.total) : 0;
+  await c.env.DB.batch([
+    c.env.DB.prepare(
+      `UPDATE orders SET status = 'DELIVERED', paid = 1, delivered_at = ? WHERE id = ? AND rider_id = ? AND status = 'ARRIVED'`,
+    ).bind(now, id, user.id),
+    c.env.DB.prepare('UPDATE delivery_codes SET attempts = 0 WHERE order_id = ?').bind(id),
+    c.env.DB.prepare('UPDATE ledger SET cash_collected = ?, settled = 0 WHERE order_id = ?').bind(cash, id),
+  ]);
+  const updated = await loadOrder(c.env, id, { id: user.id, role: 'rider' });
+  return c.json({ ok: true, order: updated });
+});
+
+/* ------------------------------------------------------------------ */
+/* Admin panel                                                          */
+/* ------------------------------------------------------------------ */
+
+app.get('/api/admin/overview', requireAuth, async (c) => {
+  needRole(c, ['admin']);
+  await expireStaleOrders(c.env);
+  const [shopRows, riderRows, brandRows, userRows, orderRows, reportRows, rules] = await Promise.all([
+    c.env.DB.prepare(
+      `SELECT s.*, u.name AS owner_name, u.phone AS owner_phone FROM shops s JOIN users u ON u.id = s.owner_id
+       ORDER BY CASE s.status WHEN 'PENDING' THEN 0 WHEN 'APPROVED' THEN 1 ELSE 2 END, s.created_at DESC`,
+    ).all<any>(),
+    c.env.DB.prepare(
+      `SELECT r.*, u.name, u.phone,
+         (SELECT COUNT(*) FROM orders o WHERE o.rider_id = r.user_id AND o.status = 'DELIVERED') AS deliveries
+       FROM riders r JOIN users u ON u.id = r.user_id
+       ORDER BY CASE r.status WHEN 'PENDING' THEN 0 WHEN 'APPROVED' THEN 1 ELSE 2 END, r.created_at DESC`,
+    ).all<any>(),
+    c.env.DB.prepare('SELECT id, name, category, approved FROM brands ORDER BY approved ASC, name ASC').all<any>(),
+    c.env.DB.prepare('SELECT id, name, phone, role, blocked, created_at FROM users ORDER BY created_at ASC').all<any>(),
+    loadOrderRows(c.env, '1 = 1', [], 120),
+    c.env.DB.prepare(
+      `SELECT p.*, u.name AS customer_name FROM problem_reports p JOIN users u ON u.id = p.user_id
+       ORDER BY p.created_at DESC LIMIT 50`,
+    ).all<any>(),
+    readRules(c.env, 'AP'),
+  ]);
+
+  const orders = await loadOrders(c.env, orderRows, { id: c.get('user').id, role: 'admin' });
+  const stats = {
+    totalOrders: orders.length,
+    deliveredOrders: orders.filter((o) => o.status === 'DELIVERED').length,
+    gmv: orders.filter((o) => o.status === 'DELIVERED').reduce((sum, o) => sum + o.total, 0),
+    activeOrders: orders.filter((o) => ['PLACED', 'ACCEPTED', 'PACKED', 'RIDER_ASSIGNED', 'PICKED_UP', 'ARRIVED'].includes(o.status)).length,
+    pendingShops: (shopRows.results ?? []).filter((s: any) => s.status === 'PENDING').length,
+    pendingRiders: (riderRows.results ?? []).filter((r: any) => r.status === 'PENDING').length,
+    pendingBrands: (brandRows.results ?? []).filter((b: any) => !b.approved).length,
+    customers: (userRows.results ?? []).filter((u: any) => u.role === 'customer').length,
+  };
+
+  const shops: AdminOverview['shops'] = (shopRows.results ?? []).map((s: any) => ({
+    id: s.id, ownerId: s.owner_id, name: s.name, area: s.area, address: s.address, licenceNo: s.licence_no,
+    phone: s.phone ?? undefined, rating: Number(s.rating), prepMins: Number(s.prep_mins), isOpen: Boolean(s.is_open),
+    status: s.status, lat: Number(s.lat), lng: Number(s.lng), color: s.color, distanceKm: 0, etaMins: 0, products: [],
+    ownerName: s.owner_name, ownerPhone: s.owner_phone,
+  }));
+
+  const riders: AdminOverview['riders'] = (riderRows.results ?? []).map((r: any) => ({
+    userId: r.user_id, name: r.name, phone: r.phone, vehicleNo: r.vehicle_no, dlNo: r.dl_no,
+    isOnline: Boolean(r.is_online), status: r.status,
+    lat: r.lat === null ? null : Number(r.lat), lng: r.lng === null ? null : Number(r.lng),
+    lastSeen: r.last_seen === null ? null : Number(r.last_seen), deliveries: Number(r.deliveries),
+  }));
+
+  const brands: AdminOverview['brands'] = (brandRows.results ?? []).map((b: any) => ({
+    id: b.id, name: b.name, category: b.category as Category, approved: Boolean(b.approved),
+  }));
+
+  const data: AdminOverview = {
+    stats, shops, riders, brands,
+    users: (userRows.results ?? []).map((u: any) => ({
+      id: u.id, name: u.name, phone: u.phone, role: u.role as Role, blocked: Boolean(u.blocked), createdAt: Number(u.created_at),
+    })),
+    orders,
+    reports: (reportRows.results ?? []).map((r: any) => ({
+      id: r.id, orderId: r.order_id, category: r.category, note: r.note, createdAt: Number(r.created_at),
+      customerName: r.customer_name, status: r.status,
+    })),
+    rules,
+    serverNow: Date.now(),
+  };
+  return c.json(data);
+});
+
+app.post('/api/admin/approve', requireAuth, async (c) => {
+  needRole(c, ['admin']);
+  const b = await body(c);
+  const kind = cleanText(b.kind, 12);
+  const id = cleanText(b.id, 100);
+  const status = cleanText(b.status, 12);
+  if (!['shop', 'rider', 'brand'].includes(kind)) throw bad('BAD_KIND', 'Unknown approval type.');
+  if (!['APPROVED', 'BLOCKED', 'PENDING'].includes(status)) throw bad('BAD_STATUS', 'Unknown approval status.');
+  if (kind === 'shop') {
+    const res = await c.env.DB.prepare('UPDATE shops SET status = ? WHERE id = ?').bind(status, id).run();
+    if (!res.meta.changes) throw new HttpError(404, 'NOT_FOUND', 'Shop not found.');
+  } else if (kind === 'rider') {
+    const res = status === 'BLOCKED'
+      ? await c.env.DB.prepare(`UPDATE riders SET status = 'BLOCKED', is_online = 0 WHERE user_id = ?`).bind(id).run()
+      : await c.env.DB.prepare('UPDATE riders SET status = ? WHERE user_id = ?').bind(status, id).run();
+    if (!res.meta.changes) throw new HttpError(404, 'NOT_FOUND', 'Rider not found.');
+  } else {
+    const approved = status === 'APPROVED' ? 1 : 0;
+    const res = await c.env.DB.prepare('UPDATE brands SET approved = ? WHERE id = ?').bind(approved, id).run();
+    if (!res.meta.changes) throw new HttpError(404, 'NOT_FOUND', 'Brand not found.');
+  }
+  return c.json({ ok: true });
+});
+
+app.patch('/api/admin/rules', requireAuth, async (c) => {
+  needRole(c, ['admin']);
+  const b = await body(c);
+  const minAge = Number(b.minAge);
+  const maxSpirit = Number(b.maxSpirit);
+  const maxBeer = Number(b.maxBeer);
+  const openTime = cleanText(b.openTime, 5);
+  const closeTime = cleanText(b.closeTime, 5);
+  const deliveryEnabled = b.deliveryEnabled ? 1 : 0;
+  if (!Number.isInteger(minAge) || minAge < 21 || minAge > 30) throw bad('BAD_RULE', 'Minimum age must be between 21 and 30.');
+  if (!Number.isInteger(maxSpirit) || maxSpirit < 1 || maxSpirit > 12) throw bad('BAD_RULE', 'Spirit limit must be between 1 and 12.');
+  if (!Number.isInteger(maxBeer) || maxBeer < 1 || maxBeer > 24) throw bad('BAD_RULE', 'Beer limit must be between 1 and 24.');
+  if (!/^\d{2}:\d{2}$/.test(openTime) || !/^\d{2}:\d{2}$/.test(closeTime) || timeToMinutes(openTime) > 1439 || timeToMinutes(closeTime) > 1439) {
+    throw bad('BAD_RULE', 'Enter valid sale hours in HH:MM format.');
+  }
+  await c.env.DB.prepare(
+    `UPDATE state_rules SET min_age = ?, delivery_enabled = ?, open_time = ?, close_time = ?, max_spirit = ?, max_beer = ?
+     WHERE state_code = 'AP'`,
+  ).bind(minAge, deliveryEnabled, openTime, closeTime, maxSpirit, maxBeer).run();
+  return c.json({ rules: await readRules(c.env, 'AP') });
+});
+
+app.post('/api/admin/dry-days', requireAuth, async (c) => {
+  needRole(c, ['admin']);
+  const b = await body(c);
+  const day = cleanText(b.day, 10);
+  if (!validDay(day)) throw bad('BAD_DAY', 'Choose a valid date.');
+  await c.env.DB.prepare('INSERT OR IGNORE INTO dry_days (state_code, day) VALUES (?, ?)').bind('AP', day).run();
+  return c.json({ rules: await readRules(c.env, 'AP') });
+});
+
+app.delete('/api/admin/dry-days/:day', requireAuth, async (c) => {
+  needRole(c, ['admin']);
+  const day = c.req.param('day');
+  if (!validDay(day)) throw bad('BAD_DAY', 'Choose a valid date.');
+  await c.env.DB.prepare('DELETE FROM dry_days WHERE state_code = ? AND day = ?').bind('AP', day).run();
+  return c.json({ rules: await readRules(c.env, 'AP') });
+});
+
+app.patch('/api/admin/users/:id/block', requireAuth, async (c) => {
+  const admin = needRole(c, ['admin']);
+  const id = c.req.param('id');
+  if (id === admin.id) throw bad('NOT_ALLOWED', 'You cannot block your own admin account.');
+  const user = await c.env.DB.prepare('SELECT id, role FROM users WHERE id = ?').bind(id).first<{ id: string; role: string }>();
+  if (!user) throw new HttpError(404, 'NOT_FOUND', 'User not found.');
+  if (user.role === 'admin') throw bad('NOT_ALLOWED', 'Admin accounts cannot be blocked from here.');
+  const b = await body(c);
+  const blocked = b.blocked ? 1 : 0;
+  await c.env.DB.batch([
+    c.env.DB.prepare('UPDATE users SET blocked = ? WHERE id = ?').bind(blocked, id),
+    c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
+  ]);
+  return c.json({ ok: true });
+});
+
+app.post('/api/admin/orders/:id/cancel', requireAuth, async (c) => {
+  needRole(c, ['admin']);
+  const id = c.req.param('id');
+  const b = await body(c).catch(() => ({} as any));
+  const reason = cleanText(b.reason, 160) || 'Cancelled by admin';
+  const res = await c.env.DB.prepare(
+    `UPDATE orders SET status = 'CANCELLED', cancel_reason = ?
+     WHERE id = ? AND status IN ('PLACED','ACCEPTED','PACKED','RIDER_ASSIGNED','PICKED_UP','ARRIVED','DELIVERY_FAILED')`,
+  ).bind(reason, id).run();
+  if (!res.meta.changes) throw new HttpError(409, 'NOT_ALLOWED', 'This order cannot be cancelled now.');
+  return c.json({ ok: true });
+});
+
+app.all('/api/*', (c) => c.json({ error: 'NOT_FOUND', message: 'API route not found.' }, 404));
+
+app.all('*', (c) => c.env.ASSETS.fetch(c.req.raw));
+
+export default app;

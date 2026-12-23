@@ -1,0 +1,9 @@
+node_modules/
+dist/
+dist-api/
+.wrangler/
+.dev.vars
+.env
+.env.*
+freebuff-realtime/
+*.log
