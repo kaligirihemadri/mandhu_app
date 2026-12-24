@@ -1,7 +1,9 @@
 import type { Address, Order, OrderItem, OrderRider, OrderShop, OrderStatus, Product, StateRules } from '../shared/types';
 import { haversineKm, travelMins } from '../shared/geo';
 
-type Env = { DB: D1Database };
+import type { SqlDb } from './sql';
+
+type Env = { DB: SqlDb };
 
 export const DELIVERY_FEE = 40;
 export const PLATFORM_FEE = 10;

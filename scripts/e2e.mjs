@@ -1,5 +1,5 @@
-/* End-to-end API smoke test against a running local Worker (npm run preview:worker). */
-const BASE = process.env.BASE_URL || 'http://127.0.0.1:8787';
+/* End-to-end API smoke test against a running local server (USE_PGLITE=1 DEMO_SEED=1 npm start). */
+const BASE = process.env.BASE_URL || 'http://127.0.0.1:3000';
 
 class Client {
   constructor(name) { this.name = name; this.cookie = ''; }
