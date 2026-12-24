@@ -61,6 +61,9 @@ export interface User {
   stateCode: string;
   status?: 'PENDING' | 'APPROVED' | 'BLOCKED' | null;
   shopName?: string | null;
+  email?: string | null;
+  picture?: string | null;
+  termsAccepted: boolean;
 }
 
 export interface StateRules {
@@ -97,6 +100,8 @@ export interface Shop {
   address: string;
   licenceNo?: string;
   phone?: string;
+  photoUrl?: string | null;
+  licencePhotoUrl?: string | null;
   rating: number;
   prepMins: number;
   isOpen: boolean;
@@ -227,6 +232,9 @@ export interface ShopOverview {
     area: string;
     address: string;
     licenceNo: string;
+    phone?: string | null;
+    photoUrl?: string | null;
+    licencePhotoUrl?: string | null;
     isOpen: boolean;
     status: 'PENDING' | 'APPROVED' | 'BLOCKED';
     lat: number;
@@ -274,6 +282,8 @@ export interface RiderOverview {
     name: string;
     phone: string;
     vehicleNo: string;
+    vehicleType?: string | null;
+    photoUrl?: string | null;
     isOnline: boolean;
     status: 'PENDING' | 'APPROVED' | 'BLOCKED';
     lat: number | null;
@@ -380,6 +390,29 @@ export const ROLE_HOME: Record<Role, string> = {
   shop: '/shop',
   rider: '/rider',
   admin: '/login',
+};
+
+export interface AuthConfig {
+  googleClientId: string;
+  googleConfigured: boolean;
+  uploadsConfigured: boolean;
+  termsVersion: string;
+}
+
+export interface GoogleStartResponse {
+  user?: User;
+  needsProfile?: boolean;
+  pendingToken?: string;
+  profile?: { name: string; email: string; picture?: string | null };
+}
+
+export type AppRole = 'customer' | 'shop' | 'rider';
+
+export const LOGIN_PATH: Record<Role, string> = {
+  customer: '/customer',
+  shop: '/shop/login',
+  rider: '/rider/login',
+  admin: '/customer',
 };
 
 export const DEMO_PASSWORD = 'demo1234';

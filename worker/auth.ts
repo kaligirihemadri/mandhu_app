@@ -51,6 +51,11 @@ export interface UserRow {
   blocked: number;
   status?: string | null;
   shop_name?: string | null;
+  google_sub?: string | null;
+  email?: string | null;
+  picture?: string | null;
+  terms_accepted_at?: number | null;
+  age_confirmed?: number | null;
 }
 
 export function toUser(row: UserRow): User {
@@ -63,6 +68,9 @@ export function toUser(row: UserRow): User {
     stateCode: row.state_code,
     status: (row.status as User['status']) ?? null,
     shopName: row.shop_name ?? null,
+    email: row.email ?? null,
+    picture: row.picture ?? null,
+    termsAccepted: Boolean(row.terms_accepted_at),
   };
 }
 

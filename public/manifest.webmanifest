@@ -1,8 +1,8 @@
 {
   "name": "BottleRoute — Drinks at your door",
   "short_name": "BottleRoute",
-  "description": "Demo wine shop delivery app: pick a shop, add a bottle, pay at the door and track your rider live.",
-  "id": "/",
+  "description": "Customer app: pick a wine shop, add a bottle, pay at the door and track your rider live.",
+  "id": "/customer-app",
   "start_url": "/",
   "scope": "/",
   "display": "standalone",
@@ -12,37 +12,8 @@
   "theme_color": "#5B2A86",
   "categories": ["food", "shopping", "lifestyle"],
   "icons": [
-    {
-      "src": "/icons/icon-192.png",
-      "sizes": "192x192",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "any"
-    },
-    {
-      "src": "/icons/icon-maskable-512.png",
-      "sizes": "512x512",
-      "type": "image/png",
-      "purpose": "maskable"
-    }
-  ],
-  "shortcuts": [
-    {
-      "name": "Your orders",
-      "short_name": "Orders",
-      "url": "/orders",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
-    },
-    {
-      "name": "Your cart",
-      "short_name": "Cart",
-      "url": "/cart",
-      "icons": [{ "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png" }]
-    }
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
   ]
 }

@@ -649,11 +649,11 @@ export function RiderPanel() {
               {blocked ? <ShieldAlert size={32} /> : <Clock size={32} />}
             </span>
             <span className={`badge mt-4 ${blocked ? 'bg-danger-soft text-danger' : 'bg-warn-soft text-warn'}`}>{blocked ? 'BLOCKED' : 'PENDING APPROVAL'}</span>
-            <h2 className="mt-2 font-display text-[28px] font-extrabold leading-tight">{blocked ? 'Your rider account is blocked' : 'Your rider account is under review'}</h2>
+            <h2 className="mt-2 font-display text-[28px] font-extrabold leading-tight">{blocked ? 'Your driver account is blocked' : 'Your driver account is not active yet'}</h2>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
               {blocked
-                ? 'This rider account is blocked. Contact support to review your details. You cannot go online while blocked.'
-                : 'This rider account is waiting for a licence check. Once approved, the Go Online button and job list appear here.'}
+                ? 'This driver account is blocked. Contact support to review your details. You cannot go online while blocked.'
+                : 'This driver account is not active right now. Contact support or refresh to check your account status.'}
             </p>
             <div className="mt-5 flex flex-wrap justify-center gap-2.5">
               <button onClick={() => void refreshAll()} className="btn-primary px-5 text-sm"><RefreshCw size={16} /> Refresh status</button>

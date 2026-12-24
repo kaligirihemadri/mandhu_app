@@ -1,3 +1,77 @@
+import type { AppRole, Role } from '../../shared/types';
+
+export interface AppMeta {
+  role: AppRole;
+  name: string;
+  shortName: string;
+  manifest: string;
+  appleTitle: string;
+  themeColor: string;
+  tagline: string;
+  icon: string;
+  entry: string;
+}
+
+export const APPS: Record<AppRole, AppMeta> = {
+  customer: {
+    role: 'customer',
+    name: 'BottleRoute — Drinks at your door',
+    shortName: 'BottleRoute',
+    manifest: '/manifest-customer.webmanifest',
+    appleTitle: 'BottleRoute',
+    themeColor: '#5B2A86',
+    tagline: 'Order from nearby wine shops and track your delivery.',
+    icon: '/icons/icon-192.png',
+    entry: '/customer',
+  },
+  shop: {
+    role: 'shop',
+    name: 'BottleRoute Partner — Wine shop app',
+    shortName: 'BottleRoute Partner',
+    manifest: '/manifest-shop.webmanifest',
+    appleTitle: 'BottleRoute Partner',
+    themeColor: '#0F766E',
+    tagline: 'Manage orders, stock and your shop profile.',
+    icon: '/icons/shop-192.png',
+    entry: '/shop/login',
+  },
+  rider: {
+    role: 'rider',
+    name: 'BottleRoute Driver — Delivery app',
+    shortName: 'BottleRoute Driver',
+    manifest: '/manifest-driver.webmanifest',
+    appleTitle: 'BottleRoute Driver',
+    themeColor: '#1D4ED8',
+    tagline: 'Go online, claim deliveries and track your earnings.',
+    icon: '/icons/rider-192.png',
+    entry: '/rider/login',
+  },
+};
+
+export function roleForPath(pathname: string, userRole?: Role | null): AppRole {
+  if (pathname.startsWith('/shop')) return 'shop';
+  if (pathname.startsWith('/rider')) return 'rider';
+  if (userRole === 'shop' || userRole === 'rider') return userRole;
+  return 'customer';
+}
+
+export function setAppManifest(role: AppRole) {
+  if (typeof document === 'undefined') return;
+  const meta = APPS[role];
+  const link = document.querySelector<HTMLLinkElement>('link[rel="manifest"]');
+  if (link && !link.getAttribute('href')?.endsWith(meta.manifest)) {
+    link.setAttribute('href', meta.manifest);
+  }
+  const appleTitle = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+  if (appleTitle) appleTitle.setAttribute('content', meta.appleTitle);
+  const theme = document.querySelector<HTMLMetaElement>('meta[name="theme-color"]');
+  if (theme) theme.setAttribute('content', meta.themeColor);
+  const touch = document.querySelector<HTMLLinkElement>('link[rel="apple-touch-icon"]');
+  if (touch) {
+    touch.setAttribute('href', role === 'shop' ? '/icons/shop-180.png' : role === 'rider' ? '/icons/rider-180.png' : '/icons/apple-touch-icon.png');
+  }
+}
+
 let deferredPrompt: any = null;
 const listeners = new Set<() => void>();
 

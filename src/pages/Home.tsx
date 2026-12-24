@@ -52,11 +52,20 @@ function ActiveOrderCard({ order }: { order: Order }) {
   );
 }
 
+const RADIUS_OPTIONS = [
+  { id: 'all', label: 'Any distance' },
+  { id: '3', label: 'Under 3 km' },
+  { id: '5', label: 'Under 5 km' },
+  { id: '10', label: 'Under 10 km' },
+] as const;
+
 export function HomePage() {
   const { user } = useAuth();
   const { count } = useCart();
   const navigate = useNavigate();
   const [category, setCategory] = useState('all');
+  const [area, setArea] = useState('all');
+  const [radius, setRadius] = useState('all');
   const { data, error, loading, refresh, setData } = usePoll<HomeData>(
     `home:${user?.id ?? 'none'}`,
     () => api<HomeData>('/api/home'),
@@ -73,15 +82,25 @@ export function HomePage() {
   const address = data?.addresses[0];
   const activeOrder = data?.activeOrders[0];
 
+  const areas = useMemo(
+    () => [...new Set((data?.shops ?? []).map((s) => s.area).filter(Boolean))].sort((a, b) => a.localeCompare(b)),
+    [data],
+  );
+
+  // Ignore a saved area that is no longer in the shop list, so the filter cannot get stuck.
+  const areaFilter = area !== 'all' && areas.includes(area) ? area : 'all';
+  const hasFilter = category !== 'all' || areaFilter !== 'all' || radius !== 'all';
+  const clearFilters = () => { setCategory('all'); setArea('all'); setRadius('all'); };
+
   const shops = useMemo(() => {
     if (!data) return [];
-    const list = category === 'all'
-      ? data.shops
-      : data.shops.filter((s) => s.products.some((p) => p.category === category));
+    const list = data.shops.filter((s) =>
+      (category === 'all' || s.products.some((p) => p.category === category)) &&
+      (areaFilter === 'all' || s.area === areaFilter) &&
+      (radius === 'all' || s.distanceKm <= Number(radius)),
+    );
     return [...list].sort((a, b) => Number(b.isOpen) - Number(a.isOpen) || a.distanceKm - b.distanceKm);
-  }, [data, category]);
-
-  const openCount = data?.shops.filter((s) => s.isOpen).length ?? 0;
+  }, [data, category, areaFilter, radius]);
 
   const updateAddresses = (list: HomeData['addresses']) => {
     setData((prev) => (prev ? { ...prev, addresses: list } : prev));
@@ -102,6 +121,10 @@ export function HomePage() {
     );
   }
   if (!data) return null;
+
+  const openCount = data.shops.filter((s) => s.isOpen).length;
+  const shownOpenCount = shops.filter((s) => s.isOpen).length;
+  const shownShopCount = hasFilter ? `${shops.length} of ${data.shops.length} shops` : `${data.shops.length} total`;
 
   return (
     <AppShell pageTitle="Home" pageSubtitle={`Delivering to ${address?.label ?? 'your area'} · ${openCount} shops open`} mobileHeader={false} bottomSpace="cart">
@@ -214,11 +237,39 @@ export function HomePage() {
         ))}
       </div>
 
+      {/* Area and distance filters */}
+      <div className="mb-5 space-y-2">
+        {areas.length > 1 && (
+          <div className="hide-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-wrap lg:px-0">
+            <span className="shrink-0 text-xs font-extrabold uppercase tracking-wide text-muted">
+              <MapPin size={13} className="mr-1 inline" />Area
+            </span>
+            <button type="button" onClick={() => setArea('all')} className={`chip ${areaFilter === 'all' ? 'chip-active' : ''}`}>All areas</button>
+            {areas.map((a) => (
+              <button key={a} type="button" onClick={() => setArea(a)} className={`chip ${areaFilter === a ? 'chip-active' : ''}`}>{a}</button>
+            ))}
+          </div>
+        )}
+        <div className="hide-scrollbar -mx-4 flex items-center gap-2 overflow-x-auto px-4 pb-1 lg:mx-0 lg:flex-wrap lg:px-0">
+          <span className="shrink-0 text-xs font-extrabold uppercase tracking-wide text-muted">
+            <Clock size={13} className="mr-1 inline" />Distance
+          </span>
+          {RADIUS_OPTIONS.map((r) => (
+            <button key={r.id} type="button" onClick={() => setRadius(r.id)} className={`chip ${radius === r.id ? 'chip-active' : ''}`}>{r.label}</button>
+          ))}
+        </div>
+        {hasFilter && (
+          <button type="button" onClick={clearFilters} className="text-xs font-extrabold text-brand underline underline-offset-2">
+            Clear all filters
+          </button>
+        )}
+      </div>
+
       <div className="lg:grid lg:grid-cols-[minmax(0,1fr)_340px] lg:items-start lg:gap-6 xl:grid-cols-[minmax(0,1fr)_370px]">
         <div className="min-w-0">
           <SectionHeading
             title="Shops near you"
-            subtitle={`${openCount} open now · prices and stock update live`}
+            subtitle={`${shownOpenCount} open now · ${shownShopCount} · prices and stock update live`}
             action={category !== 'all' ? (
               <span className="badge" style={{ background: `${categoryInfo(category).color}18`, color: categoryInfo(category).color }}>
                 {categoryInfo(category).label}
@@ -228,9 +279,8 @@ export function HomePage() {
           {shops.length === 0 ? (
             <EmptyState
               icon={Wine}
-              title="No shops have this category yet"
-              text="Try another category or clear the filter to see all nearby shops."
-              action={<button className="btn-secondary !min-h-11 text-sm" onClick={() => setCategory('all')}>Show all shops</button>}
+              title="No shops match these filters"
+              text="Try another area, distance or category, or use Clear all filters to see every shop."
             />
           ) : (
             <div className="stagger grid gap-3 lg:grid-cols-2 lg:gap-4" id="shops">
