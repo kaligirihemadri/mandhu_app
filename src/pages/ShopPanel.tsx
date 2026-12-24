@@ -500,7 +500,7 @@ function ShopEarningsTab({ data }: { data: ShopOverview }) {
       </div>
 
       <div className="mb-4 rounded-2xl border border-line bg-white px-4 py-3.5 text-xs leading-relaxed text-muted">
-        <strong className="text-ink">How your money is split:</strong> shop share = 90% of item total. Platform keeps 10% commission + ₹10 fee. Rider keeps the ₹40 delivery fee. Cash is collected by the rider; UPI is collected at the door through the platform QR. Demo ledger only.
+        <strong className="text-ink">How your money is split:</strong> shop share = 90% of item total. Platform keeps 10% commission + ₹10 fee. Rider keeps the ₹40 delivery fee. Cash is collected by the rider; UPI is collected at the door through the platform QR. Settlement is recorded in the order ledger.
       </div>
 
       {delivered.length === 0 ? (

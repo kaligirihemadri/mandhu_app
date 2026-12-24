@@ -9,6 +9,7 @@ import type { Order, RiderOverview } from '../../shared/types';
 import { STATUS_HINTS, money } from '../../shared/types';
 import { formatKm, interpolate } from '../../shared/geo';
 import { useAuth } from '../lib/auth';
+import { useAuthConfig } from '../lib/config';
 import { usePoll } from '../lib/hooks';
 import { api } from '../lib/api';
 import { browserNotify, playChime } from '../lib/sound';
@@ -38,6 +39,8 @@ function DoorstepPanel({
   const [error, setError] = useState('');
   const [attemptsLeft, setAttemptsLeft] = useState(order.attemptsLeft ?? 5);
   const [qrOpen, setQrOpen] = useState(false);
+  const { config } = useAuthConfig();
+  const upiId = config.upiId;
   const locked = Boolean(order.codeLocked) || attemptsLeft <= 0;
 
   const submit = async () => {
@@ -80,7 +83,11 @@ function DoorstepPanel({
             <p className="text-xs font-semibold text-muted">{order.payMethod === 'CASH' ? 'Cash at door' : 'UPI at door'}</p>
           </div>
           {order.payMethod === 'UPI' ? (
-            <button type="button" onClick={() => setQrOpen(true)} className="btn-secondary !min-h-11 shrink-0 px-3 text-xs">Show UPI QR</button>
+            upiId ? (
+              <button type="button" onClick={() => setQrOpen(true)} className="btn-secondary !min-h-11 shrink-0 px-3 text-xs">Show UPI QR</button>
+            ) : (
+              <span className="rounded-xl bg-warn-soft px-3 py-2 text-[11px] font-semibold leading-snug text-warn">UPI is not set up. Collect cash instead.</span>
+            )
           ) : (
             <span className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-success-soft text-success"><Banknote size={21} /></span>
           )}
@@ -137,10 +144,18 @@ function DoorstepPanel({
 
       <Modal open={qrOpen} onClose={() => setQrOpen(false)} title="Collect UPI payment" subtitle={`Order ${shortId(order.id)} · ${money(order.total)}`}>
         <div className="flex flex-col items-center text-center">
-          <div className="rounded-3xl border border-line bg-white p-3 shadow-sm"><QrCode value={upiLink(order.total, order.id)} size={220} /></div>
-          <p className="mt-4 font-display text-3xl font-extrabold">{money(order.total)}</p>
-          <p className="mt-1 text-sm text-muted">Show this QR to the customer</p>
-          <p className="mt-3 max-w-xs text-xs leading-relaxed text-muted"><strong className="text-ink">Demo only:</strong> fake UPI ID, no real money moves. After the customer shows a successful payment screen, tap “Payment received”.</p>
+          {upiId ? (
+            <>
+              <div className="rounded-3xl border border-line bg-white p-3 shadow-sm"><QrCode value={upiLink(order.total, order.id, upiId)} size={220} /></div>
+              <p className="mt-4 font-display text-3xl font-extrabold">{money(order.total)}</p>
+              <p className="mt-1 text-sm text-muted">Show this QR to the customer</p>
+              <p className="mt-3 max-w-xs text-xs leading-relaxed text-muted">Collect the exact amount. After the customer shows a successful payment screen, tap “Payment received”.</p>
+            </>
+          ) : (
+            <p className="rounded-2xl bg-warn-soft px-4 py-3 text-sm font-semibold leading-relaxed text-warn">
+              UPI payment is not set up yet. Collect cash from the customer instead.
+            </p>
+          )}
           <button type="button" onClick={() => setQrOpen(false)} className="btn-primary mt-5 w-full">Done</button>
         </div>
       </Modal>
@@ -286,11 +301,11 @@ function ActiveTrip({
             <div>
               <p className="text-sm font-extrabold">Live location</p>
               <p className="text-[11px] text-muted">
-                {simulate ? 'Demo ride moving you to the customer' : livePos ? 'GPS live — keep this screen on' : geoError ? 'Waiting for GPS or demo ride' : 'Getting your location…'}
+                {simulate ? 'Map preview moving you to the customer' : livePos ? 'GPS live — keep this screen on' : geoError ? 'Waiting for GPS or map preview' : 'Getting your location…'}
               </p>
             </div>
             <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${simulate ? 'bg-accent-soft text-accent' : livePos ? 'bg-success-soft text-success' : 'bg-warn-soft text-warn'}`}>
-              <span className="h-1.5 w-1.5 rounded-full bg-current animate-soft-pulse" /> {simulate ? 'Demo' : livePos ? 'Live' : 'Waiting'}
+              <span className="h-1.5 w-1.5 rounded-full bg-current animate-soft-pulse" /> {simulate ? 'Preview' : livePos ? 'Live' : 'Waiting'}
             </span>
           </div>
           <MapView
@@ -311,14 +326,14 @@ function ActiveTrip({
                 onClick={onToggleSimulate}
                 className={`flex min-h-11 w-full items-center justify-center gap-2 rounded-2xl border px-3 text-xs font-extrabold transition ${simulate ? 'border-accent bg-accent text-white' : 'border-line bg-white text-brand hover:bg-page'}`}
               >
-                {simulate ? <Square size={14} /> : <Play size={14} />} {simulate ? 'Stop demo ride' : 'Simulate ride (demo)'}
+                {simulate ? <Square size={14} /> : <Play size={14} />} {simulate ? 'Stop map preview' : 'Map preview'}
               </button>
             )}
             <p className="text-[11px] leading-relaxed text-muted">
               {stage === 'RIDER_ASSIGNED'
                 ? 'Your location is shared while you are online. Real GPS starts the moment you mark pickup.'
                 : stage === 'PICKED_UP'
-                  ? 'Real GPS shares your position every few seconds. Use the demo button to move on the map without walking.'
+                  ? 'Real GPS shares your position every few seconds. Map preview moves you on the map without walking.'
                   : 'The customer sees your last location and “last seen” time. If you lock the screen, the pin can pause.'}
             </p>
           </div>
@@ -349,7 +364,7 @@ function RiderEarningsTab({ data }: { data: RiderOverview }) {
             <div className="flex items-center justify-between rounded-2xl bg-warn-soft px-3.5 py-3 text-warn"><span className="font-semibold">Give to BottleRoute (fee + commission)</span><span className="font-extrabold">−{money(e.platformDue)}</span></div>
             <div className="flex items-center justify-between rounded-2xl bg-success-soft px-3.5 py-3 text-success"><span className="font-bold">You keep (delivery fees)</span><span className="font-display text-xl font-extrabold">{money(e.todayFees)}</span></div>
           </div>
-          <p className="mt-3 text-[11px] leading-relaxed text-muted">Demo ledger only. No real cash or UPI settlement happens in this project.</p>
+          <p className="mt-3 text-[11px] leading-relaxed text-muted">Settlement is recorded in the order ledger.</p>
         </div>
         <div className="card p-4 lg:p-5">
           <h3 className="font-display text-lg font-bold">How your payout works</h3>
@@ -466,7 +481,7 @@ export function RiderPanel() {
   useEffect(() => {
     if (!riderOnline || simulate) return;
     if (!('geolocation' in navigator)) {
-      setGeoError('This browser does not support location. Use Simulate ride (demo) to show movement.');
+      setGeoError('This browser does not support location. Use Map preview to show movement.');
       return;
     }
     setGeoError(null);
@@ -488,8 +503,8 @@ export function RiderPanel() {
       (err) => {
         setGeoError(
           err.code === 1
-            ? 'Location permission is off. Allow location for this site, or use Simulate ride (demo) to show movement.'
-            : 'Could not get your GPS location. Move to an open area, or use Simulate ride (demo) to show movement.',
+            ? 'Location permission is off. Allow location for this site, or use Map preview to show movement.'
+            : 'Could not get your GPS location. Move to an open area, or use Map preview to show movement.',
         );
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 12000 },
@@ -523,7 +538,7 @@ export function RiderPanel() {
       api('/api/rider/location', { method: 'POST', body: { lat: next.lat, lng: next.lng } }).catch(() => {});
       if (nextProgress >= 1) {
         setSimulate(false);
-        show('Demo ride reached the customer. Tap “I have arrived at the door”.', 'info');
+        show('Map preview reached the customer. Tap “I have arrived at the door”.', 'info');
       }
     };
     tick();

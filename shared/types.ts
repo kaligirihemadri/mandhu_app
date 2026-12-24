@@ -323,6 +323,7 @@ export interface AdminOverview {
     phone: string;
     vehicleNo: string;
     dlNo: string;
+    photoUrl?: string | null;
     isOnline: boolean;
     status: 'PENDING' | 'APPROVED' | 'BLOCKED';
     lat: number | null;
@@ -389,13 +390,15 @@ export const ROLE_HOME: Record<Role, string> = {
   customer: '/',
   shop: '/shop',
   rider: '/rider',
-  admin: '/login',
+  admin: '/admin',
 };
 
 export interface AuthConfig {
   googleClientId: string;
   googleConfigured: boolean;
   uploadsConfigured: boolean;
+  upiId: string;
+  demoSeeded: boolean;
   termsVersion: string;
 }
 
@@ -412,7 +415,7 @@ export const LOGIN_PATH: Record<Role, string> = {
   customer: '/customer',
   shop: '/shop/login',
   rider: '/rider/login',
-  admin: '/customer',
+  admin: '/admin/login',
 };
 
 export const DEMO_PASSWORD = 'demo1234';

@@ -1,6 +1,7 @@
 import { api } from './api';
 
 export type UploadKind = 'shop' | 'licence' | 'rider';
+export type SignupRole = 'shop' | 'rider';
 
 interface SignResponse {
   cloudName: string;
@@ -16,14 +17,23 @@ const ALLOWED = ['image/jpeg', 'image/png', 'image/webp'];
 export async function uploadImage(
   file: File,
   kind: UploadKind,
-  opts: { pendingToken?: string; signup?: boolean } = {},
+  opts: { pendingToken?: string; signupRole?: SignupRole } = {},
 ): Promise<string> {
   if (!ALLOWED.includes(file.type)) throw new Error('Use a JPG, PNG or WebP image.');
   if (file.size > MAX_BYTES) throw new Error('Image must be smaller than 5 MB.');
 
+  let signupToken: string | undefined;
+  if (opts.signupRole) {
+    const tokenRes = await api<{ token: string }>('/api/uploads/signup-token', {
+      method: 'POST',
+      body: { role: opts.signupRole },
+    });
+    signupToken = tokenRes.token;
+  }
+
   const sign = await api<SignResponse>('/api/uploads/sign', {
     method: 'POST',
-    body: { kind, pendingToken: opts.pendingToken, signup: opts.signup === true },
+    body: { kind, pendingToken: opts.pendingToken, signupToken },
   });
 
   const form = new FormData();

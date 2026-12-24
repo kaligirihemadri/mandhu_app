@@ -40,7 +40,7 @@ export function InstallBanner({ onLogin = false, appRole }: { onLogin?: boolean;
         <img src={meta.icon} alt="" className="h-11 w-11 shrink-0 rounded-2xl object-cover" />
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-extrabold leading-tight">Install {meta.shortName}</p>
-          <p className="mt-0.5 text-[11px] leading-snug text-muted">Add this app to your home screen. It opens full screen with its own icon.</p>
+          <p className="mt-0.5 text-[11px] leading-snug text-muted">Add it to your home screen for quick access.</p>
         </div>
         <button type="button" onClick={install} className="btn-primary !min-h-10 shrink-0 px-3 text-xs">
           {installable ? <Download size={14} /> : <Share size={14} />} Install

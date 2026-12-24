@@ -1,7 +1,13 @@
 import type { Category } from '../shared/types';
 import { hashPassword, randomSalt } from './auth';
 
-type Env = { DB: D1Database };
+type Env = {
+  DB: D1Database;
+  DEMO_SEED?: string;
+  ADMIN_PHONE?: string;
+  ADMIN_PASSWORD?: string;
+  ADMIN_NAME?: string;
+};
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
@@ -101,6 +107,10 @@ const SCHEMA = [
     id TEXT PRIMARY KEY, order_id TEXT NOT NULL, user_id TEXT NOT NULL,
     category TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'OPEN', created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS upload_tokens (
+    token_hash TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('shop','rider')),
+    expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
   )`,
   `CREATE TRIGGER IF NOT EXISTS trg_restock
    AFTER UPDATE OF status ON orders
@@ -272,9 +282,40 @@ async function init(env: Env) {
     }
   }
   await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL').run();
+  await ensureAdmin(env);
+  if (env.DEMO_SEED !== '1') {
+    // Close the old demo accounts on any database that was seeded earlier with the public demo password.
+    await env.DB.prepare(
+      `UPDATE users SET blocked = 1 WHERE id IN ('u-admin','u-cust','u-cust2','u-shop1','u-shop2','u-shop3','u-shop4','u-rider1','u-rider2','u-rider3')`,
+    ).run();
+    await env.DB.prepare(
+      `DELETE FROM sessions WHERE user_id IN ('u-admin','u-cust','u-cust2','u-shop1','u-shop2','u-shop3','u-shop4','u-rider1','u-rider2','u-rider3')`,
+    ).run();
+  }
   const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>();
   if ((row?.n ?? 0) > 0) return;
+  // Demo users (including a known admin password) are only created when DEMO_SEED=1.
+  // A real database starts empty so no demo account can be used on the live site.
+  if (env.DEMO_SEED !== '1') return;
   await seed(env);
+}
+
+/* Creates the first admin account from ADMIN_PHONE + ADMIN_PASSWORD (password at least 8 chars). */
+async function ensureAdmin(env: Env) {
+  const phone = (env.ADMIN_PHONE ?? '').trim();
+  const password = env.ADMIN_PASSWORD ?? '';
+  const name = (env.ADMIN_NAME ?? 'Admin').trim().slice(0, 60) || 'Admin';
+  if (!/^[6-9]\d{9}$/.test(phone) || password.length < 8) return;
+  const existing = await env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(phone).first();
+  if (existing) return;
+  const salt = randomSalt();
+  const hash = await hashPassword(password, salt);
+  const now = Date.now();
+  await env.DB.prepare(
+    `INSERT INTO users (id, name, phone, role, dob, state_code, password_salt, password_hash,
+       terms_accepted_at, age_confirmed, blocked, created_at)
+     VALUES (?, ?, ?, 'admin', NULL, 'AP', ?, ?, ?, 1, 0, ?)`,
+  ).bind(`u-admin-${crypto.randomUUID()}`, name, phone, salt, hash, now, now).run();
 }
 
 async function seed(env: Env) {
@@ -285,7 +326,7 @@ async function seed(env: Env) {
     env.DB.prepare(
       `INSERT OR IGNORE INTO state_rules
        (state_code, state_name, min_age, delivery_enabled, open_time, close_time, max_spirit, max_beer)
-       VALUES ('AP', 'Andhra Pradesh / Telangana (demo)', 21, 1, '00:00', '23:59', 3, 6)`,
+       VALUES ('AP', 'Andhra Pradesh / Telangana', 21, 1, '00:00', '23:59', 3, 6)`,
     ),
   );
 

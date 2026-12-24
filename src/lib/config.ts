@@ -6,6 +6,8 @@ const DEFAULT_CONFIG: AuthConfig = {
   googleClientId: '',
   googleConfigured: false,
   uploadsConfigured: false,
+  upiId: '',
+  demoSeeded: false,
   termsVersion: 'v1',
 };
 

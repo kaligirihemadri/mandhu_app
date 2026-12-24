@@ -24,7 +24,7 @@ export function CartPage() {
   }, [refresh]);
 
   return (
-    <AppShell pageTitle="Your cart" pageSubtitle="Review bottles, address and payment" bottomSpace="nav">
+    <AppShell pageTitle="Your cart" pageSubtitle="Review your order" bottomSpace="nav">
       <div className="mx-auto max-w-6xl">
         {loading && !data ? (
           <PageSkeleton cards={2} />
@@ -35,10 +35,10 @@ export function CartPage() {
             <div className="mb-4 hidden items-center justify-between lg:flex">
               <div>
                 <h2 className="font-display text-2xl font-extrabold">Checkout</h2>
-                <p className="mt-0.5 text-sm text-muted">One shop per order. Pay cash or UPI when the rider arrives.</p>
+                <p className="mt-0.5 text-sm text-muted">One shop per order. Pay cash or UPI at the door.</p>
               </div>
               <span className="inline-flex items-center gap-1.5 rounded-full bg-success-soft px-3 py-1.5 text-xs font-bold text-success">
-                <span className="h-1.5 w-1.5 rounded-full bg-success" /> Prices confirmed by server
+                <span className="h-1.5 w-1.5 rounded-full bg-success" /> Prices checked
               </span>
             </div>
             <div className="card p-4 sm:p-5 lg:p-6">

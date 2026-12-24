@@ -10,7 +10,7 @@ const RULES = [
   'I will not order alcohol for anyone under 21, for an intoxicated person, or for resale.',
   'I will not drink and drive. Alcohol is injurious to health.',
   'I accept the Terms & Rules and Privacy Policy, including location use for delivery and live rider tracking.',
-  'I understand this is a demo project. Shops, users and payments are test data unless live services are enabled.',
+  'I will pay the full order amount at the door by cash or UPI after the ID check.',
 ];
 
 export function ConsentTick({
@@ -65,9 +65,9 @@ export function AgreementGate() {
             <Logo />
             <span className="badge bg-accent-soft text-accent"><ShieldAlert size={13} /> 21+ only</span>
           </div>
-          <h1 className="mt-5 font-display text-[28px] font-extrabold leading-tight sm:text-[32px]">Age, rules and agreements</h1>
+          <h1 className="mt-5 font-display text-[28px] font-extrabold leading-tight sm:text-[32px]">Before you continue</h1>
           <p className="mt-2 text-sm leading-relaxed text-muted">
-            Welcome, {user.name}. Before you enter the {user.role === 'shop' ? 'shop' : user.role === 'rider' ? 'driver' : 'customer'} app, read and tick both boxes.
+            Welcome, {user.name}. Read the rules and tick both boxes to enter the {user.role === 'shop' ? 'shop' : user.role === 'rider' ? 'driver' : 'customer'} app.
           </p>
 
           <div className="mt-4 space-y-2 rounded-2xl bg-page/70 p-4 text-[12.5px] leading-relaxed text-ink/80">
@@ -102,7 +102,7 @@ export function AgreementGate() {
           </button>
           <p className="mt-4 flex items-start gap-2 text-[11px] leading-relaxed text-muted">
             <FileText size={13} className="mt-0.5 shrink-0" />
-            Your acceptance is saved on your account with the time and version. It is required before you can use the app.
+            We save your acceptance time on your account. You must accept before you use the app.
           </p>
         </div>
       </div>

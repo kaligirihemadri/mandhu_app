@@ -10,7 +10,7 @@ export function ImageUpload({
   value,
   onChange,
   pendingToken,
-  signup = false,
+  signupRole,
   required = true,
   uploadsConfigured = true,
 }: {
@@ -20,7 +20,7 @@ export function ImageUpload({
   value: string;
   onChange: (url: string) => void;
   pendingToken?: string;
-  signup?: boolean;
+  signupRole?: 'shop' | 'rider';
   required?: boolean;
   uploadsConfigured?: boolean;
 }) {
@@ -40,7 +40,7 @@ export function ImageUpload({
     }
     setBusy(true);
     try {
-      const url = await uploadImage(file, kind, { pendingToken, signup });
+      const url = await uploadImage(file, kind, { pendingToken, signupRole });
       onChange(url);
       show(`${label} uploaded.`, 'success');
     } catch (e: any) {

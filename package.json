@@ -8,7 +8,9 @@
     "build": "vite build && npm run build:worker",
     "build:worker": "esbuild worker/index.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=dist-api/worker.js",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json",
-    "preview:worker": "wrangler dev --local --config wrangler.jsonc --port 8787"
+    "preview:worker": "wrangler dev --local --config wrangler.jsonc --port 8787",
+    "db:create": "wrangler d1 create bottleroute",
+    "deploy:worker": "npm run build && wrangler deploy"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.2.8",

@@ -69,7 +69,7 @@ export function OrdersPage() {
   const activeCount = orders.filter((o) => ACTIVE_STATUSES.includes(o.status)).length;
 
   return (
-    <AppShell pageTitle="Your orders" pageSubtitle="Live orders, past bills and problem reports" bottomSpace="nav">
+    <AppShell pageTitle="Your orders" pageSubtitle="Track orders and see past bills" bottomSpace="nav">
       <div className="mx-auto max-w-5xl">
         <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
           <div>
@@ -105,7 +105,7 @@ export function OrdersPage() {
           <EmptyState
             icon={filter === 'active' ? PackageCheck : ReceiptText}
             title={filter === 'all' ? 'No orders yet' : filter === 'active' ? 'No live orders' : 'No past orders'}
-            text={filter === 'all' ? 'Pick a nearby wine shop, add a bottle and place your first demo order.' : 'Switch the filter to see your other orders.'}
+            text={filter === 'all' ? 'Pick a shop and place your first order.' : 'Switch the filter to see your other orders.'}
             action={<Link to="/" className="btn-primary">Browse shops</Link>}
           />
         ) : (

@@ -22,7 +22,10 @@ import {
 
 type Bindings = {
   DB: D1Database; ASSETS: Fetcher;
+  DEMO_SEED?: string;
+  ADMIN_PHONE?: string; ADMIN_PASSWORD?: string; ADMIN_NAME?: string;
   GOOGLE_CLIENT_ID?: string;
+  UPI_ID?: string;
   CLOUDINARY_CLOUD_NAME?: string; CLOUDINARY_API_KEY?: string; CLOUDINARY_API_SECRET?: string; CLOUDINARY_URL?: string;
 };
 type Variables = { user: UserRow };
@@ -44,6 +47,35 @@ class HttpError extends Error {
 const bad = (code: string, message: string, extra?: Record<string, unknown>) => new HttpError(400, code, message, extra);
 
 const app = new Hono<AppEnv>();
+
+/* Basic browser security headers on every response. */
+app.use('*', async (c, next) => {
+  await next();
+  c.header('X-Content-Type-Options', 'nosniff');
+  c.header('X-Frame-Options', 'DENY');
+  c.header('Referrer-Policy', 'strict-origin-when-cross-origin');
+  c.header('Permissions-Policy', 'camera=(self), geolocation=(self), microphone=()');
+});
+
+/* Small in-memory rate limit for auth and upload endpoints (per IP, per isolate). */
+const rateBuckets = new Map<string, { count: number; resetAt: number }>();
+function rateLimit(c: Ctx, key: string, limit: number, windowMs: number) {
+  const now = Date.now();
+  if (rateBuckets.size > 5000) {
+    for (const [k, v] of rateBuckets) if (v.resetAt <= now) rateBuckets.delete(k);
+  }
+  const ip = c.req.header('cf-connecting-ip') || c.req.header('x-forwarded-for')?.split(',')[0].trim() || 'unknown';
+  const bucketKey = `${key}:${ip}`;
+  const bucket = rateBuckets.get(bucketKey);
+  if (!bucket || bucket.resetAt <= now) {
+    rateBuckets.set(bucketKey, { count: 1, resetAt: now + windowMs });
+    return;
+  }
+  if (bucket.count >= limit) {
+    throw new HttpError(429, 'TOO_MANY_ATTEMPTS', 'Too many attempts. Wait a few minutes and try again.');
+  }
+  bucket.count++;
+}
 
 app.onError((err, c) => {
   if (err instanceof HttpError) {
@@ -131,6 +163,11 @@ const validCoord = (lat: unknown, lng: unknown) =>
   Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) &&
   Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180;
 const googleClientId = (env: Bindings) => (env.GOOGLE_CLIENT_ID ?? '').trim();
+/* UPI collect ID from server settings. No placeholder: empty means UPI is off. */
+const upiIdFromEnv = (env: Bindings) => {
+  const value = (env.UPI_ID ?? '').trim();
+  return /^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/.test(value) ? value : '';
+};
 const TERMS_VERSION = 'v1';
 
 function requireTerms(b: Record<string, any>) {
@@ -224,7 +261,8 @@ async function setSession(c: Ctx, userId: string) {
   await c.env.DB.prepare(
     'INSERT INTO sessions (token_hash, user_id, expires_at, created_at) VALUES (?, ?, ?, ?)',
   ).bind(hash, userId, now + SESSION_TTL_MS, now).run();
-  const secure = new URL(c.req.url).protocol === 'https:';
+  const forwardedProto = (c.req.header('x-forwarded-proto') ?? '').split(',')[0].trim().toLowerCase();
+  const secure = forwardedProto ? forwardedProto === 'https' : c.req.url.startsWith('https:');
   setCookie(c, SESSION_COOKIE, token, {
     httpOnly: true,
     sameSite: 'Lax',
@@ -258,11 +296,14 @@ app.get('/api/auth/config', (c) => {
     googleClientId: id,
     googleConfigured: Boolean(id),
     uploadsConfigured: Boolean(cloudinaryConfig(c.env)),
+    upiId: upiIdFromEnv(c.env),
+    demoSeeded: c.env.DEMO_SEED === '1',
     termsVersion: TERMS_VERSION,
   });
 });
 
 app.post('/api/auth/google', async (c) => {
+  rateLimit(c, 'google', 30, 10 * 60 * 1000);
   const id = googleClientId(c.env);
   if (!id) throw new HttpError(503, 'GOOGLE_NOT_CONFIGURED', 'Google login is not set up yet. Add GOOGLE_CLIENT_ID to enable it.');
   const b = await body(c);
@@ -293,6 +334,7 @@ app.post('/api/auth/google', async (c) => {
 });
 
 app.post('/api/auth/google/complete', async (c) => {
+  rateLimit(c, 'google-complete', 20, 10 * 60 * 1000);
   const b = await body(c);
   const pending = await oauthPending(c.env, cleanText(b.pendingToken, 200));
   if (!pending) throw new HttpError(400, 'GOOGLE_SESSION_EXPIRED', 'Google sign-up expired. Tap Google login again.');
@@ -368,6 +410,7 @@ app.post('/api/auth/accept-terms', requireAuth, async (c) => {
 });
 
 app.post('/api/auth/register', async (c) => {
+  rateLimit(c, 'register', 10, 10 * 60 * 1000);
   const b = await body(c);
   const name = cleanText(b.name, 60);
   const phone = cleanText(b.phone, 14);
@@ -438,6 +481,7 @@ app.post('/api/auth/register', async (c) => {
 });
 
 app.post('/api/auth/login', async (c) => {
+  rateLimit(c, 'login', 20, 10 * 60 * 1000);
   const b = await body(c);
   const phone = cleanText(b.phone, 14);
   const password = typeof b.password === 'string' ? b.password : '';
@@ -467,7 +511,24 @@ app.get('/api/auth/me', requireAuth, async (c) => {
   return c.json({ user: await fullUser(c.env, c.get('user')) });
 });
 
+/* Short-lived, single-use upload token for a new shop or rider sign-up. */
+app.post('/api/uploads/signup-token', async (c) => {
+  rateLimit(c, 'signup-token', 8, 10 * 60 * 1000);
+  const b = await body(c);
+  const role = cleanText(b.role, 12);
+  if (role !== 'shop' && role !== 'rider') throw bad('BAD_ROLE', 'Choose a valid signup role.');
+  const now = Date.now();
+  await c.env.DB.prepare('DELETE FROM upload_tokens WHERE expires_at < ?').bind(now).run();
+  const token = randomToken(24);
+  const expiresAt = now + 10 * 60 * 1000;
+  await c.env.DB.prepare(
+    'INSERT INTO upload_tokens (token_hash, role, expires_at, created_at) VALUES (?, ?, ?, ?)',
+  ).bind(await sha256Hex(token), role, expiresAt, now).run();
+  return c.json({ token, expiresAt });
+});
+
 app.post('/api/uploads/sign', async (c) => {
+  rateLimit(c, 'upload-sign', 30, 10 * 60 * 1000);
   const config = cloudinaryConfig(c.env);
   if (!config) {
     throw new HttpError(503, 'UPLOADS_NOT_CONFIGURED', 'Photo upload is not set up yet. Add Cloudinary keys to enable uploads.');
@@ -477,10 +538,26 @@ app.post('/api/uploads/sign', async (c) => {
   if (!UPLOAD_KINDS.includes(kind)) throw bad('BAD_UPLOAD_KIND', 'Unknown photo type.');
 
   const signedIn = Boolean(await sessionUser(c.env, c));
-  const isSignup = b.signup === true;
-  const hasPending = !signedIn && !isSignup && Boolean(await oauthPending(c.env, cleanText(b.pendingToken,200)));
-  if (!signedIn && !isSignup && !hasPending) {
-    throw new HttpError(401, 'UNAUTHORIZED', 'Log in or start sign-up before uploading photos.');
+  const hasPending = !signedIn && Boolean(await oauthPending(c.env, cleanText(b.pendingToken, 200)));
+  if (!signedIn && !hasPending) {
+    const signupToken = cleanText(b.signupToken, 200);
+    const expectedRole = kind === 'rider' ? 'rider' : 'shop';
+    let tokenOk = false;
+    if (/^[a-f0-9]{32,128}$/i.test(signupToken)) {
+      const hash = await sha256Hex(signupToken);
+      const row = await c.env.DB.prepare('SELECT role, expires_at FROM upload_tokens WHERE token_hash = ?')
+        .bind(hash).first<{ role: string; expires_at: number }>();
+      if (row) {
+        if (Number(row.expires_at) < Date.now()) {
+          await c.env.DB.prepare('DELETE FROM upload_tokens WHERE token_hash = ?').bind(hash).run();
+        } else if (row.role === expectedRole) {
+          // One token signs one upload for its role. A wrong folder does not burn the token.
+          await c.env.DB.prepare('DELETE FROM upload_tokens WHERE token_hash = ?').bind(hash).run();
+          tokenOk = true;
+        }
+      }
+    }
+    if (!tokenOk) throw new HttpError(401, 'UNAUTHORIZED', 'Start sign-up in the app before uploading photos.');
   }
 
   const folder = `bottleroute/${kind}`;
@@ -617,6 +694,9 @@ app.post('/api/orders', requireAuth, async (c) => {
   const payMethod = b.payMethod === 'UPI' ? 'UPI' : b.payMethod === 'CASH' ? 'CASH' : null;
   const idempotencyKey = cleanText(b.idempotencyKey, 100) || randomToken(12);
   if (!payMethod) throw bad('BAD_PAYMENT', 'Choose Cash or UPI at door.');
+  if (payMethod === 'UPI' && !upiIdFromEnv(c.env)) {
+    throw new HttpError(409, 'UPI_NOT_AVAILABLE', 'UPI payment is not available right now. Choose cash at the door.');
+  }
   if (!Array.isArray(b.items) || b.items.length === 0 || b.items.length > 30) throw bad('BAD_CART', 'Your cart is empty.');
 
   await expireStaleOrders(c.env);
@@ -1261,14 +1341,15 @@ app.get('/api/admin/overview', requireAuth, async (c) => {
 
   const shops: AdminOverview['shops'] = (shopRows.results ?? []).map((s: any) => ({
     id: s.id, ownerId: s.owner_id, name: s.name, area: s.area, address: s.address, licenceNo: s.licence_no,
-    phone: s.phone ?? undefined, rating: Number(s.rating), prepMins: Number(s.prep_mins), isOpen: Boolean(s.is_open),
+    phone: s.phone ?? undefined, photoUrl: s.photo_url ?? null, licencePhotoUrl: s.licence_photo_url ?? null,
+    rating: Number(s.rating), prepMins: Number(s.prep_mins), isOpen: Boolean(s.is_open),
     status: s.status, lat: Number(s.lat), lng: Number(s.lng), color: s.color, distanceKm: 0, etaMins: 0, products: [],
     ownerName: s.owner_name, ownerPhone: s.owner_phone,
   }));
 
   const riders: AdminOverview['riders'] = (riderRows.results ?? []).map((r: any) => ({
     userId: r.user_id, name: r.name, phone: r.phone, vehicleNo: r.vehicle_no, dlNo: r.dl_no,
-    isOnline: Boolean(r.is_online), status: r.status,
+    photoUrl: r.photo_url ?? null, isOnline: Boolean(r.is_online), status: r.status,
     lat: r.lat === null ? null : Number(r.lat), lng: r.lng === null ? null : Number(r.lng),
     lastSeen: r.last_seen === null ? null : Number(r.last_seen), deliveries: Number(r.deliveries),
   }));

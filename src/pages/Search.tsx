@@ -12,10 +12,6 @@ import { ProductCard } from '../components/ProductCard';
 import { ShopCard } from '../components/ShopCard';
 import { EmptyState, ErrorState, PageSkeleton } from '../components/ui';
 
-const EMOJI: Record<string, string> = {
-  whisky: '🥃', rum: '🥃', vodka: '🍸', brandy: '🥃', gin: '🍸', wine: '🍷', beer: '🍺',
-};
-
 export function SearchPage() {
   const { user } = useAuth();
   const [query, setQuery] = useState('');
@@ -75,7 +71,7 @@ export function SearchPage() {
           <button type="button" onClick={() => setCategory('all')} className={`chip ${category === 'all' ? 'chip-active' : ''}`}>All</button>
           {CATEGORIES.map((c) => (
             <button key={c.id} type="button" onClick={() => setCategory(c.id)} className={`chip ${category === c.id ? 'chip-active' : ''}`}>
-              <span aria-hidden="true">{EMOJI[c.id]}</span> {c.label}
+              {c.label}
             </button>
           ))}
         </div>

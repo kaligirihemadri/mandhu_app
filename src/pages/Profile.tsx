@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   Bike, Delete, Info, LocateFixed, LogOut, MapPin, Plus, ShieldCheck, Store, Trash2, UserRound,
 } from 'lucide-react';
@@ -77,6 +77,7 @@ export function ProfilePage() {
   useEffect(() => { void loadShop(); }, [loadShop]);
 
   if (!user) return null;
+  if (user.role === 'admin') return <Navigate to="/admin" replace />;
 
   const saveShop = async () => {
     if (shopNameInput.trim().length < 3) { show('Enter the wine shop name.', 'warning'); return; }
@@ -98,7 +99,7 @@ export function ProfilePage() {
           licencePhotoUrl: licencePhotoInput,
         },
       });
-      show('Shop profile saved. Customers see the new details right away.', 'success');
+      show('Shop profile saved.', 'success');
       await refresh();
       await loadShop();
     } catch (e: any) {
@@ -108,11 +109,11 @@ export function ProfilePage() {
     }
   };
 
-  const RoleIcon = user.role === 'shop' ? Store : user.role === 'rider' ? Bike : user.role === 'admin' ? ShieldCheck : UserRound;
+  const RoleIcon = user.role === 'shop' ? Store : user.role === 'rider' ? Bike : UserRound;
 
   const useMyLocation = () => {
     if (!navigator.geolocation) {
-      show('Location is not supported here. Using the demo area.', 'warning');
+      show('Location is not supported here. Using the default area.', 'warning');
       return;
     }
     setLocating(true);
@@ -124,7 +125,7 @@ export function ProfilePage() {
       },
       () => {
         setLocating(false);
-        show('Could not get location. Using the demo area near Hitech City.', 'warning');
+        show('Could not get location. Using a default location near Hitech City.', 'warning');
       },
       { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 },
     );
@@ -230,7 +231,7 @@ export function ProfilePage() {
                 )}
                 <p className="flex items-start gap-2 rounded-2xl bg-page/70 px-3.5 py-3 text-[11px] leading-relaxed text-muted">
                   <ShieldCheck size={14} className="mt-0.5 shrink-0 text-brand" />
-                  Your role and account status are controlled by the server. You cannot change them from this page.
+                  Your role and account status are set by BottleRoute. You cannot change them here.
                 </p>
               </div>
             </div>
@@ -241,7 +242,7 @@ export function ProfilePage() {
                 <div className="mb-3 flex items-center justify-between">
                   <div>
                     <h3 className="font-display text-lg font-bold">Delivery addresses</h3>
-                    <p className="text-xs text-muted">Used for the map pin and rider navigation.</p>
+                    <p className="text-xs text-muted">Used for delivery and the map pin.</p>
                   </div>
                   <button onClick={() => setShowForm((v) => !v)} className="btn-secondary !min-h-10 shrink-0 px-3 text-xs">
                     <Plus size={15} /> {showForm ? 'Close' : 'Add'}
@@ -271,7 +272,7 @@ export function ProfilePage() {
                         {saving ? <Spinner className="h-4 w-4" /> : null} Save address
                       </button>
                     </div>
-                    <p className="text-[11px] leading-relaxed text-muted">The map pin is saved with this address. For a demo without location permission, the Hitech City area is used.</p>
+                    <p className="text-[11px] leading-relaxed text-muted">We save the map pin with this address. If location is off, we use the Hitech City area.</p>
                   </div>
                 )}
 
@@ -313,7 +314,7 @@ export function ProfilePage() {
             {user.role === 'shop' && (
               <div className="card p-4 lg:p-5">
                 <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Store size={19} className="text-brand" /> Shop profile &amp; photos</h3>
-                <p className="mt-1 text-xs leading-relaxed text-muted">Publish your shop name, address, live location and real photos. Customers see these on your shop card.</p>
+                <p className="mt-1 text-xs leading-relaxed text-muted">Add your shop name, address, location and photos. Customers see these on your shop card.</p>
                 {shopLoading && !shopInfo ? (
                   <div className="mt-3 space-y-2"><div className="skeleton h-11 w-full" /><div className="skeleton h-11 w-full" /></div>
                 ) : !shopInfo ? (
@@ -332,7 +333,7 @@ export function ProfilePage() {
                       <label className="label" htmlFor="profile-shop-address">Full shop address</label>
                       <textarea id="profile-shop-address" className="input min-h-[78px] py-2.5" value={shopAddressInput} onChange={(e) => setShopAddressInput(e.target.value)} maxLength={180} />
                     </div>
-                    <LocationPicker value={shopCoords} onChange={setShopCoords} hint="Update the pin if your shop moved. Customers use this for distance and the rider uses it for pickup." />
+                    <LocationPicker value={shopCoords} onChange={setShopCoords}                       hint="Move the pin if your shop moved. We use it for distance and rider pickup." />
                     <ImageUpload
                       label="Real shop photo"
                       hint="Show your shop board and entrance."
@@ -358,12 +359,12 @@ export function ProfilePage() {
             )}
 
             <div className="card p-4 lg:p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Info size={19} className="text-brand" /> Demo mode notes</h3>
+              <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Info size={19} className="text-brand" /> About BottleRoute</h3>
               <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-ink/75">
-                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> All shops, users, licence numbers and orders are test data. No real alcohol is sold.</li>
-                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Cash and UPI at the door are simulated. The UPI QR uses a fake ID and collects no money.</li>
-                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Live rider location updates only while the rider app is open and the screen stays on. “Last seen” shows the latest point.</li>
-                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Do not drink and drive. Never share your delivery code before the ID and payment checks.</li>
+                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Shops, licence numbers and orders are checked by BottleRoute before delivery in your area.</li>
+                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Pay cash or UPI at the door. Pay only after the rider checks your ID.</li>
+                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Rider location updates only while the rider app is open and the screen stays on.</li>
+                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Never share your delivery code before the ID check and payment. Do not drink and drive.</li>
               </ul>
             </div>
 
@@ -382,7 +383,7 @@ export function ProfilePage() {
               <button onClick={handleLogout} className="btn-danger w-full">
                 <LogOut size={18} /> Log out of {roleLabel(user.role)}
               </button>
-              <p className="mt-2 text-center text-[11px] text-muted">Switching role? Log out and use another demo account on the login page.</p>
+              <p className="mt-2 text-center text-[11px] text-muted">Want another role? Log out and log in with a different account.</p>
             </div>
           </div>
         </div>

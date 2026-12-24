@@ -59,7 +59,7 @@ export function CartSheet() {
       >
         <div className="flex items-center justify-between gap-3 border-b border-line px-5 py-4">
           <div>
-            <p className="text-[11px] font-bold uppercase tracking-wide text-brand">Almost there</p>
+            <p className="text-[11px] font-bold uppercase tracking-wide text-brand">Your order</p>
             <h2 className="font-display text-xl font-extrabold">Your cart · {count} {count === 1 ? 'bottle' : 'bottles'}</h2>
           </div>
           <button onClick={closeSheet} className="icon-btn !h-10 !w-10" aria-label="Close cart">
