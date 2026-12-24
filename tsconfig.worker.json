@@ -11,7 +11,7 @@
     "strict": true,
     "noUnusedLocals": false,
     "noUnusedParameters": false,
-    "types": ["@cloudflare/workers-types"]
+    "types": ["node"]
   },
-  "include": ["worker", "shared"]
+  "include": ["worker", "server", "api", "shared"]
 }

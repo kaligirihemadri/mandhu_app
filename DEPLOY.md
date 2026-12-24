@@ -1,146 +1,127 @@
-# Host BottleRoute on Cloudflare Workers with D1
+# Deploy BottleRoute with Supabase, Vercel and Render
 
-BottleRoute runs on Cloudflare Workers (API + static files) and Cloudflare D1 (database).
-Render and Vercel cannot run this backend as it is. Use this guide for a real Cloudflare deploy.
+BottleRoute uses:
 
-## What you need
+- **Supabase Postgres** for the database (with Row Level Security ON for every table).
+- **Supabase Auth** for Google login (customer and wine shop apps).
+- **Vercel** or **Render** to run the Node server and the React app.
+- **Cloudinary** for shop, licence and rider photo uploads.
 
-- A Cloudflare account (free plan is enough to start).
-- Node.js 20 or newer.
-- This repo on your machine.
+Phone + password login stays only for drivers and the admin panel. Customers and shops use Google.
 
-## 1. Build and log in
+---
 
-```bash
-npm install
-npm run build
-npx wrangler login
-```
+## 1. Create the Supabase project
 
-If you cannot open a browser, make a Cloudflare API token (Workers Scripts: Edit, D1: Edit, Account Settings: Read) and run commands with:
+1. Sign in at supabase.com and create a new project. Keep the database password safe.
+2. Open **SQL Editor**, paste the contents of `supabase/schema.sql`, and run it once.
+   The server also creates the schema on first start, so this step only saves the first request some time.
+3. Open **Project Settings -> API** and copy:
+   - **Project URL** -> `SUPABASE_URL`
+   - **anon / publishable key** -> `SUPABASE_ANON_KEY`
+4. Open **Connect** (top bar) -> **Connection string** -> **URI** and copy the connection string.
+   Use the **Session pooler** URI for serverless (Vercel). It looks like:
+   `postgresql://postgres.<ref>:<password>@aws-0-<region>.pooler.supabase.com:5432/postgres`
+   This is `SUPABASE_DB_URL`. The password is your database password.
 
-```bash
-export CLOUDFLARE_API_TOKEN="your-token"
-export CLOUDFLARE_ACCOUNT_ID="your-account-id"
-```
+### Row Level Security
 
-Do not put these tokens in app files or in git.
+`supabase/schema.sql` turns RLS ON for every table and adds no browser policies.
+So the anon key in the browser cannot read or write any table directly.
+Only the server, which connects with the Postgres connection string, can read and write data.
 
-## 2. Create the D1 database
+## 2. Enable Google login in Supabase
 
-```bash
-npm run db:create
-```
+1. In Google Cloud Console, create an OAuth client ID of type **Web application**.
+2. Under **Authorized JavaScript origins**, add your live URLs:
+   - `https://your-app.vercel.app`
+   - `https://your-app.onrender.com` (if you use Render)
+   - your custom domain, if you add one
+   - `http://localhost:3000` (for local tests)
+3. In Supabase: **Authentication -> Providers -> Google** -> enable it.
+   Paste the **Client ID** and **Client Secret** from Google Cloud Console and save.
+4. Copy the same **Client ID** into `GOOGLE_CLIENT_ID` for the app.
+   The app uses it to show the Google button. Supabase verifies the Google token on the server
+   through `POST <SUPABASE_URL>/auth/v1/token?grant_type=id_token`.
 
-Wrangler prints a `database_id`. Copy it into `wrangler.jsonc`:
+No redirect URL is needed for this flow.
 
-```jsonc
-"d1_databases": [
-  {
-    "binding": "DB",
-    "database_name": "bottleroute",
-    "database_id": "PASTE-YOUR-REAL-ID-HERE"
-  }
-]
-```
+## 3. Environment variables
 
-The binding name must stay `DB`. The worker creates all tables, indexes and triggers on the first request. No SQL migration file is needed.
-
-## 3. Set the worker variables and secrets
-
-Run each command and paste the value when Wrangler asks. Use `secret put` for every key so values never go into the repo or the dashboard as plain text.
-
-```bash
-npx wrangler secret put GOOGLE_CLIENT_ID
-npx wrangler secret put CLOUDINARY_CLOUD_NAME
-npx wrangler secret put CLOUDINARY_API_KEY
-npx wrangler secret put CLOUDINARY_API_SECRET
-npx wrangler secret put UPI_ID
-npx wrangler secret put ADMIN_PHONE
-npx wrangler secret put ADMIN_PASSWORD
-npx wrangler secret put ADMIN_NAME
-```
-
-What each one does:
+Add these in Vercel (**Project -> Settings -> Environment Variables**) or Render (**Environment**).
+Never put real values in git.
 
 | Name | Needed? | Meaning |
 | --- | --- | --- |
-| `GOOGLE_CLIENT_ID` | Customer and shop Google login | Web client ID from Google Cloud Console. Not a secret, but keep it here. |
-| `CLOUDINARY_CLOUD_NAME` | Shop and rider photo uploads | Cloudinary cloud name. |
+| `SUPABASE_DB_URL` | Yes | Supabase Postgres connection string (session pooler URI). |
+| `SUPABASE_URL` | Yes | Supabase project URL. |
+| `SUPABASE_ANON_KEY` | Yes | Supabase anon / publishable key. |
+| `GOOGLE_CLIENT_ID` | Yes | Google OAuth Web client ID (same one enabled in Supabase). Not a secret. |
+| `CLOUDINARY_CLOUD_NAME` | Photo uploads | Cloudinary cloud name. |
 | `CLOUDINARY_API_KEY` | Photo uploads | Cloudinary API key. |
-| `CLOUDINARY_API_SECRET` | Photo uploads | Cloudinary API secret. Never send this to the browser. |
-| `CLOUDINARY_URL` | Optional | You can set this one value instead of the three above. |
-| `UPI_ID` | UPI at the door | Your real UPI collect ID, for example `yourbusiness@bank`. Leave it empty to turn UPI off. The app shows cash only when it is empty. |
+| `CLOUDINARY_API_SECRET` | Photo uploads | Cloudinary API secret. Never send it to the browser. |
+| `CLOUDINARY_URL` | Optional | One value instead of the three Cloudinary values. |
+| `UPI_ID` | UPI at the door | Your real UPI collect ID, for example `yourbusiness@bank`. Leave empty to turn UPI off (cash only). |
 | `ADMIN_PHONE` | Admin panel | 10-digit mobile number for the first admin login. |
 | `ADMIN_PASSWORD` | Admin panel | Password for the admin login. Use 8 or more characters. |
 | `ADMIN_NAME` | Optional | Name shown in the admin panel. Default is `Admin`. |
 | `DEMO_SEED` | Demo only | Leave it unset for a real launch. Set to `1` only for a test database with demo shops, products and users. |
 
-The admin account is created on the first request when the phone is new. Change the password later with `npx wrangler secret put ADMIN_PASSWORD` after changing the phone, or delete the admin row from D1 and set a new password.
+The admin account is created on the first request when `ADMIN_PHONE` is new. Delete the admin row in
+Supabase and set new values if you want a new admin password.
 
-## 4. Google login setup
+## 4. Deploy on Vercel
 
-In Google Cloud Console:
+1. Push this repo to GitHub.
+2. In Vercel: **Add New -> Project**, import the repo, and keep the framework preset **Vite**.
+   `vercel.json` already sets the build command, output folder and routes:
+   - `/api/*` goes to the Node function `api/index.ts`.
+   - every other route goes to `index.html` (single page app).
+3. Add the environment variables from step 3.
+4. Click **Deploy**. Open the live URL and check:
+   - `/admin/login` -> log in with `ADMIN_PHONE` and `ADMIN_PASSWORD`.
+   - `/customer` -> the Google button appears.
+   - `/shop/register` -> Google sign-up, then shop and licence photo upload.
 
-1. Create an OAuth client ID of type **Web application**.
-2. Add **Authorized JavaScript origins**:
-   - `https://bottleroute.<your-subdomain>.workers.dev` (your real Worker URL)
-   - your custom domain, if you add one
-3. No redirect URI and no client secret are needed. The app checks the Google ID token on the server.
-4. Put the client ID in `GOOGLE_CLIENT_ID` from step 3.
+## 5. Deploy on Render
 
-## 5. Cloudinary setup
+`render.yaml` describes the service.
 
-1. Create a free Cloudinary account and copy the cloud name, API key and API secret from the dashboard.
-2. Put them in `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY` and `CLOUDINARY_API_SECRET`.
-3. The server signs each upload. Uploads from a new shop or rider sign-up need a short-lived token from the server, so random callers cannot get unlimited signed uploads.
+1. In Render: **New -> Blueprint**, pick the repo, and apply. Or create a **Web Service** with:
+   - Build command: `npm install && npm run build`
+   - Start command: `npm start`
+   - Health check path: `/api/auth/config`
+2. Add the same environment variables from step 3.
+3. Deploy and open the Render URL. Add that URL to the Google **Authorized JavaScript origins**.
 
-## 6. Deploy
+The Render server runs `dist-server/server.mjs`, which serves the API and the built `dist/` folder.
+Set `PORT` only if Render does not provide it.
 
-```bash
-npm run deploy:worker
-```
-
-This builds the app and runs `wrangler deploy`. Wrangler prints the live URL, for example `https://bottleroute.<subdomain>.workers.dev`.
-
-Open the URL and check:
-
-- `/admin/login` → log in with `ADMIN_PHONE` and `ADMIN_PASSWORD`.
-- `/customer` → Google button appears when `GOOGLE_CLIENT_ID` is set.
-- `/shop/register` → Google sign-up, then licence and shop photo upload.
-- `/rider/register` → rider sign-up with photo upload.
-
-## 7. Custom domain (optional)
-
-In the Cloudflare dashboard, open **Workers & Pages → bottleroute → Settings → Domains & Routes → Add custom domain**.
-Add the new domain to Google **Authorized JavaScript origins** too.
-
-## 8. After a code change
+## 6. After a code change
 
 ```bash
 npm run typecheck
 npm run build
-npm run deploy:worker
 ```
 
-## Useful checks
+Push the change. Vercel and Render rebuild and deploy automatically.
+
+## Local run
+
+Use a free Supabase project for the database, or run the local test check with the in-process
+PostgreSQL engine (PGlite):
 
 ```bash
-npx wrangler d1 list
-npx wrangler tail
-```
-
-`wrangler tail` shows live worker logs and API errors.
-
-## Local test with wrangler
-
-```bash
+npm install
 npm run build
-npx wrangler dev --local --config wrangler.jsonc --port 8787
+node scripts/pg-smoke.mjs
 ```
 
-For local demo data, pass `--var DEMO_SEED:1`. For local Google and upload tests, add the same variables with `--var NAME:value`.
+Full local app with demo data (PGlite, no cloud account):
 
-## Freebuff Sites
+```bash
+USE_PGLITE=1 DEMO_SEED=1 PORT=3000 npm start
+```
 
-The current preview runs on Freebuff Sites (also Cloudflare Workers). Add the same values in **Sites → Secrets**, then redeploy the preview or publish production. The build uses `sites.manifest.json` and `dist-api/worker.js`.
+Full local app with real Supabase: copy `.env.example` values into your shell environment
+(or a private `.env` that you load yourself) and run `npm run build && npm start`.

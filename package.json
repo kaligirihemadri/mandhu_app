@@ -3,29 +3,33 @@
   "private": true,
   "version": "1.0.0",
   "type": "module",
+  "engines": {
+    "node": ">=20"
+  },
   "scripts": {
     "dev": "vite",
-    "build": "vite build && npm run build:worker",
-    "build:worker": "esbuild worker/index.ts --bundle --format=esm --platform=browser --target=es2022 --outfile=dist-api/worker.js",
+    "build": "vite build && npm run build:server",
+    "build:server": "esbuild server/node.ts --bundle --format=esm --platform=node --target=node20 --packages=external --outfile=dist-server/server.mjs",
     "typecheck": "tsc --noEmit -p tsconfig.app.json && tsc --noEmit -p tsconfig.worker.json",
-    "preview:worker": "wrangler dev --local --config wrangler.jsonc --port 8787",
-    "db:create": "wrangler d1 create bottleroute",
-    "deploy:worker": "npm run build && wrangler deploy"
+    "start": "node dist-server/server.mjs"
   },
   "dependencies": {
     "@fontsource-variable/outfit": "^5.2.8",
     "@fontsource-variable/plus-jakarta-sans": "^5.2.8",
+    "@hono/node-server": "2.2.0",
     "hono": "^4.11.7",
     "leaflet": "^1.9.4",
     "lucide-react": "^0.545.0",
+    "postgres": "4.3.0",
     "qrcode": "^1.5.4",
     "react": "^19.2.0",
     "react-dom": "^19.2.0",
     "react-router-dom": "^7.9.4"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^5.20261217.1",
+    "@electric-sql/pglite": "^0.6.4",
     "@types/leaflet": "^1.9.21",
+    "@types/node": "^26.6.12",
     "@types/qrcode": "^1.5.6",
     "@types/react": "^19.2.2",
     "@types/react-dom": "^19.2.2",
@@ -35,7 +39,6 @@
     "sharp": "^0.34.4",
     "tailwindcss": "^4.1.14",
     "typescript": "^5.9.3",
-    "vite": "^7.1.10",
-    "wrangler": "4.148.0"
+    "vite": "^7.1.10"
   }
 }

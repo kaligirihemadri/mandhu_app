@@ -1,6 +1,7 @@
 node_modules/
 dist/
 dist-api/
+dist-server/
 .wrangler/
 .dev.vars
 .env

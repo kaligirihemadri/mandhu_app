@@ -12,7 +12,8 @@ import {
   SESSION_COOKIE, SESSION_TTL_MS, hashPassword, randomSalt, randomToken, safeEqual, sha256Hex,
   toUser, type UserRow,
 } from './auth';
-import { verifyGoogleIdToken } from './google';
+import type { GoogleProfile } from './google';
+import type { SqlDb, SqlPrepared, SqlResult } from './sql';
 import { cloudinaryConfig, isCloudinaryImageUrl, signCloudinaryUpload } from './uploads';
 import {
   DELIVERY_FEE, MAX_CODE_ATTEMPTS, PLATFORM_FEE, SHOP_COMMISSION, SHOP_RESPONSE_MS,
@@ -21,10 +22,12 @@ import {
 } from './orders';
 
 type Bindings = {
-  DB: D1Database; ASSETS: Fetcher;
+  DB: SqlDb;
+  ASSETS: { fetch: (request: Request) => Promise<Response> };
   DEMO_SEED?: string;
   ADMIN_PHONE?: string; ADMIN_PASSWORD?: string; ADMIN_NAME?: string;
   GOOGLE_CLIENT_ID?: string;
+  SUPABASE_URL?: string; SUPABASE_ANON_KEY?: string;
   UPI_ID?: string;
   CLOUDINARY_CLOUD_NAME?: string; CLOUDINARY_API_KEY?: string; CLOUDINARY_API_SECRET?: string; CLOUDINARY_URL?: string;
 };
@@ -163,6 +166,44 @@ const validCoord = (lat: unknown, lng: unknown) =>
   Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) &&
   Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180;
 const googleClientId = (env: Bindings) => (env.GOOGLE_CLIENT_ID ?? '').trim();
+const supabaseUrl = (env: Bindings) => (env.SUPABASE_URL ?? '').trim().replace(/\/+$/, '');
+const supabaseAnonKey = (env: Bindings) => (env.SUPABASE_ANON_KEY ?? '').trim();
+
+/*
+ * Google sign-in is handled by Supabase Auth. The browser sends the Google ID token;
+ * Supabase verifies it with the Google provider configured in the Supabase dashboard
+ * and returns the Supabase user. We never trust the token without this server check.
+ */
+async function verifyGoogleWithSupabase(env: Bindings, credential: string): Promise<GoogleProfile | null> {
+  const url = supabaseUrl(env);
+  const key = supabaseAnonKey(env);
+  if (!url || !key) {
+    throw new HttpError(503, 'SUPABASE_NOT_CONFIGURED', 'Google login is not set up yet. Add SUPABASE_URL and SUPABASE_ANON_KEY to enable it.');
+  }
+  let res: Response;
+  try {
+    res = await fetch(`${url}/auth/v1/token?grant_type=id_token`, {
+      method: 'POST',
+      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      body: JSON.stringify({ provider: 'google', id_token: credential }),
+    });
+  } catch {
+    throw new HttpError(503, 'SUPABASE_UNAVAILABLE', 'Could not reach the login service. Try again in a moment.');
+  }
+  if (!res.ok) return null;
+  const data: any = await res.json().catch(() => null);
+  const authUser = data?.user;
+  if (!authUser?.id || !authUser?.email) return null;
+  const meta = authUser.user_metadata ?? {};
+  const name = String(meta.full_name || meta.name || String(authUser.email).split('@')[0] || 'User').trim().slice(0, 60);
+  const picture = typeof meta.avatar_url === 'string' ? meta.avatar_url : typeof meta.picture === 'string' ? meta.picture : undefined;
+  return {
+    sub: String(authUser.id),
+    email: String(authUser.email).toLowerCase(),
+    name,
+    picture: picture ? picture.slice(0, 500) : undefined,
+  };
+}
 /* UPI collect ID from server settings. No placeholder: empty means UPI is off. */
 const upiIdFromEnv = (env: Bindings) => {
   const value = (env.UPI_ID ?? '').trim();
@@ -292,9 +333,10 @@ async function fullUser(env: Bindings, row: UserRow): Promise<User> {
 
 app.get('/api/auth/config', (c) => {
   const id = googleClientId(c.env);
+  const supabaseReady = Boolean(supabaseUrl(c.env) && supabaseAnonKey(c.env));
   return c.json({
     googleClientId: id,
-    googleConfigured: Boolean(id),
+    googleConfigured: Boolean(id) && supabaseReady,
     uploadsConfigured: Boolean(cloudinaryConfig(c.env)),
     upiId: upiIdFromEnv(c.env),
     demoSeeded: c.env.DEMO_SEED === '1',
@@ -309,7 +351,10 @@ app.post('/api/auth/google', async (c) => {
   const b = await body(c);
   const credential = cleanText(b.credential, 8000);
   if (!credential) throw bad('BAD_GOOGLE_TOKEN', 'Google sign-in did not return a token. Try again.');
-  const profile = await verifyGoogleIdToken(credential, id).catch(() => null);
+  const profile = await verifyGoogleWithSupabase(c.env, credential).catch((error) => {
+    if (error instanceof HttpError) throw error;
+    return null;
+  });
   if (!profile) throw new HttpError(401, 'INVALID_GOOGLE_TOKEN', 'Google sign-in could not be verified. Please try again.');
 
   const linked = await c.env.DB.prepare('SELECT * FROM users WHERE google_sub = ?').bind(profile.sub).first<UserRow & { blocked: number }>();
@@ -351,7 +396,7 @@ app.post('/api/auth/google/complete', async (c) => {
   if (existingPhone) throw new HttpError(409, 'PHONE_EXISTS', 'This mobile number is already registered. Log in with that number.');
   const existingGoogle = await c.env.DB.prepare('SELECT id FROM users WHERE google_sub = ?').bind(pending.google_sub).first();
   if (existingGoogle) throw new HttpError(409, 'GOOGLE_EXISTS', 'This Google account is already registered. Tap Google login again.');
-  const existingEmail = await c.env.DB.prepare('SELECT id FROM users WHERE email = ? COLLATE NOCASE').bind(pending.email).first();
+  const existingEmail = await c.env.DB.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').bind(pending.email).first();
   if (existingEmail) throw new HttpError(409, 'EMAIL_EXISTS', 'This Google email is already linked to an account. Log in with your mobile number.');
 
   const stateCode = 'AP';
@@ -364,7 +409,7 @@ app.post('/api/auth/google/complete', async (c) => {
   const hash = await hashPassword(randomToken(24), salt);
   const now = Date.now();
   const shopId = shopFields ? `shop-${crypto.randomUUID()}` : null;
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlPrepared[] = [
     c.env.DB.prepare(
       `INSERT INTO users (id, name, phone, role, dob, state_code, password_salt, password_hash,
          google_sub, email, picture, terms_accepted_at, age_confirmed, blocked, created_at)
@@ -388,7 +433,7 @@ app.post('/api/auth/google/complete', async (c) => {
     await c.env.DB.batch(statements);
   } catch (error) {
     const text = String(error);
-    if (/UNIQUE|constraint/i.test(text)) throw new HttpError(409, 'PHONE_EXISTS', 'This mobile number is already registered. Please log in.');
+    if (/duplicate key|unique|constraint/i.test(text)) throw new HttpError(409, 'PHONE_EXISTS', 'This mobile number is already registered. Please log in.');
     throw error;
   }
 
@@ -440,7 +485,7 @@ app.post('/api/auth/register', async (c) => {
   const hash = await hashPassword(password, salt);
   const now = Date.now();
   const shopId = shopFields ? `shop-${crypto.randomUUID()}` : null;
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlPrepared[] = [
     c.env.DB.prepare(
       `INSERT INTO users (id, name, phone, role, dob, state_code, password_salt, password_hash,
          terms_accepted_at, age_confirmed, blocked, created_at)
@@ -471,7 +516,7 @@ app.post('/api/auth/register', async (c) => {
     await c.env.DB.batch(statements);
   } catch (error) {
     const text = String(error);
-    if (/UNIQUE|constraint/i.test(text)) throw new HttpError(409, 'PHONE_EXISTS', 'This phone number is already registered. Please log in.');
+    if (/duplicate key|unique|constraint/i.test(text)) throw new HttpError(409, 'PHONE_EXISTS', 'This phone number is already registered. Please log in.');
     throw error;
   }
 
@@ -654,7 +699,7 @@ app.post('/api/addresses', requireAuth, async (c) => {
   if (line.length < 6) throw bad('BAD_ADDRESS', 'Enter your house number and street.');
   if (!validCoord(b.lat, b.lng)) throw bad('BAD_COORDS', 'Address map location is not valid.');
   const count = await c.env.DB.prepare('SELECT COUNT(*) AS n FROM addresses WHERE user_id = ?').bind(user.id).first<{ n: number }>();
-  const isDefault = (count?.n ?? 0) === 0 ? 1 : 0;
+  const isDefault = Number(count?.n ?? 0) === 0 ? 1 : 0;
   const id = `addr-${crypto.randomUUID()}`;
   await c.env.DB.prepare(
     `INSERT INTO addresses (id, user_id, label, line, landmark, lat, lng, is_default, created_at)
@@ -766,7 +811,7 @@ app.post('/api/orders', requireAuth, async (c) => {
   const orderId = `ord-${crypto.randomUUID()}`;
   const code = String(1000 + (crypto.getRandomValues(new Uint32Array(1))[0] % 9000));
 
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlPrepared[] = [
     c.env.DB.prepare(
       `INSERT INTO orders (id, customer_id, shop_id, status, drop_text, drop_landmark, drop_lat, drop_lng, drop_phone,
          items_total, delivery_fee, platform_fee, total, pay_method, paid, idempotency_key, created_at)
@@ -794,7 +839,7 @@ app.post('/api/orders', requireAuth, async (c) => {
     await c.env.DB.batch(statements);
   } catch (error) {
     const text = String(error);
-    if (/idempotency|UNIQUE constraint failed: orders\.customer_id/i.test(text)) {
+    if (/idempotency|idx_orders_idem|duplicate key/i.test(text)) {
       const again = await c.env.DB.prepare('SELECT id FROM orders WHERE customer_id = ? AND idempotency_key = ?').bind(user.id, idempotencyKey).first<{ id: string }>();
       if (again) return c.json({ orderId: again.id, duplicate: true });
     }
@@ -972,7 +1017,7 @@ app.post('/api/shop/orders/:id/:action', requireAuth, async (c) => {
   if (!['accept', 'reject', 'pack', 'return'].includes(action)) throw new HttpError(404, 'NOT_FOUND', 'Unknown action.');
   await expireStaleOrders(c.env);
   const now = Date.now();
-  let res: D1Result;
+  let res: SqlResult;
 
   if (action === 'accept') {
     res = await c.env.DB.prepare(
@@ -1063,7 +1108,7 @@ app.post('/api/shop/brands', requireAuth, async (c) => {
   const category = cleanText(b.category, 20) as Category;
   if (name.length < 2) throw bad('BAD_BRAND', 'Enter the brand name.');
   if (!CATEGORIES.some((x) => x.id === category)) throw bad('BAD_CATEGORY', 'Choose a valid category.');
-  const existing = await c.env.DB.prepare('SELECT id, name, category, approved FROM brands WHERE name = ? COLLATE NOCASE').bind(name).first<any>();
+  const existing = await c.env.DB.prepare('SELECT id, name, category, approved FROM brands WHERE lower(name) = lower(?)').bind(name).first<any>();
   if (existing) {
     if (!existing.approved) {
       await c.env.DB.prepare('UPDATE brands SET approved = 1 WHERE id = ?').bind(existing.id).run();
@@ -1425,7 +1470,7 @@ app.post('/api/admin/dry-days', requireAuth, async (c) => {
   const b = await body(c);
   const day = cleanText(b.day, 10);
   if (!validDay(day)) throw bad('BAD_DAY', 'Choose a valid date.');
-  await c.env.DB.prepare('INSERT OR IGNORE INTO dry_days (state_code, day) VALUES (?, ?)').bind('AP', day).run();
+  await c.env.DB.prepare('INSERT INTO dry_days (state_code, day) VALUES (?, ?) ON CONFLICT (state_code, day) DO NOTHING').bind('AP', day).run();
   return c.json({ rules: await readRules(c.env, 'AP') });
 });
 
