@@ -423,7 +423,7 @@ app.post('/api/auth/google/complete', async (c) => {
       c.env.DB.prepare(
         `INSERT INTO shops (id, owner_id, name, area, address, licence_no, phone, photo_url, licence_photo_url,
            state_code, lat, lng, is_open, status, rating, prep_mins, color, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'APPROVED', 4.5, 12, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PENDING', 4.5, 12, ?, ?)`,
       ).bind(shopId, userId, shopFields.shopName, shopFields.area, shopFields.address, shopFields.licenceNo, phone, shopFields.photoUrl, shopFields.licencePhotoUrl, stateCode, shopFields.lat, shopFields.lng, color, now),
     );
   }
@@ -499,7 +499,7 @@ app.post('/api/auth/register', async (c) => {
       c.env.DB.prepare(
         `INSERT INTO shops (id, owner_id, name, area, address, licence_no, phone, photo_url, licence_photo_url,
            state_code, lat, lng, is_open, status, rating, prep_mins, color, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'APPROVED', 4.5, 12, ?, ?)`,
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'PENDING', 4.5, 12, ?, ?)`,
       ).bind(shopId, userId, shopFields.shopName, shopFields.area, shopFields.address, shopFields.licenceNo, phone, shopFields.photoUrl, shopFields.licencePhotoUrl, stateCode, shopFields.lat, shopFields.lng, color, now),
     );
   }
@@ -507,7 +507,7 @@ app.post('/api/auth/register', async (c) => {
     statements.push(
       c.env.DB.prepare(
         `INSERT INTO riders (user_id, vehicle_no, dl_no, vehicle_type, photo_url, is_online, status, created_at)
-         VALUES (?, ?, ?, ?, ?, 0, 'APPROVED', ?)`,
+         VALUES (?, ?, ?, ?, ?, 0, 'PENDING', ?)`,
       ).bind(userId, riderFields.vehicleNo, riderFields.dlNo, riderFields.vehicleType, riderFields.photoUrl, now),
     );
   }
@@ -1459,8 +1459,16 @@ app.patch('/api/admin/rules', requireAuth, async (c) => {
     throw bad('BAD_RULE', 'Enter valid sale hours in HH:MM format.');
   }
   await c.env.DB.prepare(
-    `UPDATE state_rules SET min_age = ?, delivery_enabled = ?, open_time = ?, close_time = ?, max_spirit = ?, max_beer = ?
-     WHERE state_code = 'AP'`,
+    `INSERT INTO state_rules
+       (state_code, state_name, min_age, delivery_enabled, open_time, close_time, max_spirit, max_beer)
+     VALUES ('AP', 'Andhra Pradesh / Telangana', ?, ?, ?, ?, ?, ?)
+     ON CONFLICT (state_code) DO UPDATE SET
+       min_age = excluded.min_age,
+       delivery_enabled = excluded.delivery_enabled,
+       open_time = excluded.open_time,
+       close_time = excluded.close_time,
+       max_spirit = excluded.max_spirit,
+       max_beer = excluded.max_beer`,
   ).bind(minAge, deliveryEnabled, openTime, closeTime, maxSpirit, maxBeer).run();
   return c.json({ rules: await readRules(c.env, 'AP') });
 });

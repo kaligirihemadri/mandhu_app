@@ -261,7 +261,8 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
             : {}),
         };
         await completeGoogle(payload);
-        show('Account created.', 'success');
+        if (appRole === 'shop') show('Shop account created. Waiting for admin approval.', 'success');
+        else show('Account created.', 'success');
       } else {
         const payload: RegisterPayload = {
           name: name.trim(),
@@ -282,8 +283,8 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
             : {}),
         };
         const next = await register(payload);
-        if (next.role === 'shop') show('Shop account created. Add stock to start selling.', 'success');
-        else if (next.role === 'rider') show('Driver account created. Go online to take orders.', 'success');
+        if (next.role === 'shop') show('Shop account created. Waiting for admin approval.', 'success');
+        else if (next.role === 'rider') show('Driver account created. Waiting for admin approval.', 'success');
         else show('Account created.', 'success');
       }
     } catch (err: any) {

@@ -164,11 +164,12 @@ function DoorstepPanel({
 }
 
 function ActiveTrip({
-  order, rider, livePos, simulate, geoError, busy, onToggleSimulate, onPickup, onArrive, onFail, onComplete,
+  order, rider, livePos, allowPreview, simulate, geoError, busy, onToggleSimulate, onPickup, onArrive, onFail, onComplete,
 }: {
   order: Order;
   rider: RiderOverview['rider'];
   livePos: { lat: number; lng: number; ts: number } | null;
+  allowPreview: boolean;
   simulate: boolean;
   geoError: string | null;
   busy: string;
@@ -301,11 +302,11 @@ function ActiveTrip({
             <div>
               <p className="text-sm font-extrabold">Live location</p>
               <p className="text-[11px] text-muted">
-                {simulate ? 'Map preview moving you to the customer' : livePos ? 'GPS live — keep this screen on' : geoError ? 'Waiting for GPS or map preview' : 'Getting your location…'}
+                {allowPreview && simulate ? 'Map preview moving you to the customer' : livePos ? 'GPS live — keep this screen on' : geoError ? (allowPreview ? 'Waiting for GPS or map preview' : 'Waiting for GPS location') : 'Getting your location…'}
               </p>
             </div>
-            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${simulate ? 'bg-accent-soft text-accent' : livePos ? 'bg-success-soft text-success' : 'bg-warn-soft text-warn'}`}>
-              <span className="h-1.5 w-1.5 rounded-full bg-current animate-soft-pulse" /> {simulate ? 'Preview' : livePos ? 'Live' : 'Waiting'}
+            <span className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${allowPreview && simulate ? 'bg-accent-soft text-accent' : livePos ? 'bg-success-soft text-success' : 'bg-warn-soft text-warn'}`}>
+              <span className="h-1.5 w-1.5 rounded-full bg-current animate-soft-pulse" /> {allowPreview && simulate ? 'Preview' : livePos ? 'Live' : 'Waiting'}
             </span>
           </div>
           <MapView
@@ -315,12 +316,12 @@ function ActiveTrip({
             className="h-56 lg:h-[360px]"
           />
           <div className="space-y-2 px-2 pb-1 pt-2.5">
-            {geoError && !simulate && (
+            {geoError && !(allowPreview && simulate) && (
               <p className="flex items-start gap-2 rounded-xl bg-warn-soft px-3 py-2.5 text-[11px] font-semibold leading-relaxed text-warn">
                 <TriangleAlert size={14} className="mt-0.5 shrink-0" /> {geoError}
               </p>
             )}
-            {stage === 'PICKED_UP' && (
+            {allowPreview && stage === 'PICKED_UP' && (
               <button
                 type="button"
                 onClick={onToggleSimulate}
@@ -333,7 +334,9 @@ function ActiveTrip({
               {stage === 'RIDER_ASSIGNED'
                 ? 'Your location is shared while you are online. Real GPS starts the moment you mark pickup.'
                 : stage === 'PICKED_UP'
-                  ? 'Real GPS shares your position every few seconds. Map preview moves you on the map without walking.'
+                  ? allowPreview
+                    ? 'Real GPS shares your position every few seconds. Map preview moves you on the map without walking.'
+                    : 'Real GPS shares your position every few seconds while this screen stays open.'
                   : 'The customer sees your last location and “last seen” time. If you lock the screen, the pin can pause.'}
             </p>
           </div>
@@ -403,6 +406,8 @@ function RiderEarningsTab({ data }: { data: RiderOverview }) {
 
 export function RiderPanel() {
   const { user, refresh: refreshUser } = useAuth();
+  const { config } = useAuthConfig();
+  const allowPreview = config.demoSeeded;
   const [params] = useSearchParams();
   const tab = params.get('tab') ?? 'jobs';
   const { show } = useToast();
@@ -427,7 +432,7 @@ export function RiderPanel() {
   const activeOrder = data?.activeOrders?.[0] ?? null;
   const rider = data?.rider ?? null;
   const riderOnline = Boolean(rider?.isOnline);
-  const wantWake = Boolean(riderOnline && (activeOrder || simulate));
+  const wantWake = Boolean(riderOnline && (activeOrder || (allowPreview && simulate)));
   const wakeSupported = typeof navigator !== 'undefined' && 'wakeLock' in navigator;
 
   const acquireWake = useCallback(async () => {
@@ -479,9 +484,13 @@ export function RiderPanel() {
 
   /* Real GPS: watch position while online and not in demo simulation mode. */
   useEffect(() => {
-    if (!riderOnline || simulate) return;
+    if (!riderOnline || (allowPreview && simulate)) return;
     if (!('geolocation' in navigator)) {
-      setGeoError('This browser does not support location. Use Map preview to show movement.');
+      setGeoError(
+        allowPreview
+          ? 'This browser does not support location. Use Map preview to show movement.'
+          : 'This browser does not support location. Use a phone with GPS enabled.',
+      );
       return;
     }
     setGeoError(null);
@@ -503,14 +512,18 @@ export function RiderPanel() {
       (err) => {
         setGeoError(
           err.code === 1
-            ? 'Location permission is off. Allow location for this site, or use Map preview to show movement.'
-            : 'Could not get your GPS location. Move to an open area, or use Map preview to show movement.',
+            ? allowPreview
+              ? 'Location permission is off. Allow location for this site, or use Map preview to show movement.'
+              : 'Location permission is off. Allow location access for this site and keep GPS on.'
+            : allowPreview
+              ? 'Could not get your GPS location. Move to an open area, or use Map preview to show movement.'
+              : 'Could not get your GPS location. Move to an open area and try again.',
         );
       },
       { enableHighAccuracy: true, maximumAge: 2000, timeout: 12000 },
     );
     return () => navigator.geolocation.clearWatch(watchId);
-  }, [riderOnline, simulate]);
+  }, [riderOnline, simulate, allowPreview]);
 
   /* Reset live state when the active order changes. */
   useEffect(() => {
@@ -519,10 +532,10 @@ export function RiderPanel() {
     setLivePos(null);
   }, [activeOrder?.id]);
 
-  /* Demo ride: move from shop to customer over about 54 seconds. */
+  /* Demo ride: move from shop to customer over about 54 seconds (demo mode only). */
   useEffect(() => {
     const order = activeOrder;
-    if (!simulate || !order || order.status !== 'PICKED_UP' || !riderOnline) return;
+    if (!allowPreview || !simulate || !order || order.status !== 'PICKED_UP' || !riderOnline) return;
     const steps = 18;
     const tick = () => {
       const nextProgress = Math.min(1, simProgressRef.current + 1 / steps);
@@ -546,7 +559,7 @@ export function RiderPanel() {
     return () => window.clearInterval(timer);
     // Only restart when the trip identity, status or coordinates change — not on every poll.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [simulate, activeOrder?.id, activeOrder?.status, activeOrder?.shopLat, activeOrder?.shopLng, activeOrder?.dropLat, activeOrder?.dropLng, riderOnline, show]);
+  }, [allowPreview, simulate, activeOrder?.id, activeOrder?.status, activeOrder?.shopLat, activeOrder?.shopLng, activeOrder?.dropLat, activeOrder?.dropLng, riderOnline, show]);
 
   useEffect(() => () => { document.title = 'BottleRoute — Drinks at your door'; }, []);
 
@@ -744,10 +757,12 @@ export function RiderPanel() {
                   order={activeOrder}
                   rider={r}
                   livePos={livePos}
-                  simulate={simulate}
+                  allowPreview={allowPreview}
+                  simulate={allowPreview && simulate}
                   geoError={geoError}
                   busy={busyAction}
                   onToggleSimulate={() => {
+                    if (!allowPreview) return;
                     if (!simulate) simProgressRef.current = 0;
                     setSimulate((v) => !v);
                   }}

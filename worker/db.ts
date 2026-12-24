@@ -285,6 +285,12 @@ async function init(env: Env) {
   await env.DB.batch([
     env.DB.prepare('SELECT pg_advisory_xact_lock(727271)'),
     ...SCHEMA.map((sql) => env.DB.prepare(sql)),
+    env.DB.prepare(
+      `INSERT INTO state_rules
+       (state_code, state_name, min_age, delivery_enabled, open_time, close_time, max_spirit, max_beer)
+       VALUES ('AP', 'Andhra Pradesh / Telangana', 21, 1, '00:00', '23:59', 3, 6)
+       ON CONFLICT (state_code) DO NOTHING`,
+    ),
   ]);
   await ensureAdmin(env);
   if (env.DEMO_SEED !== '1') {

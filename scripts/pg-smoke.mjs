@@ -27,6 +27,17 @@ const mock = http.createServer((req, res) => {
         res.end(JSON.stringify({ error: 'invalid_grant' }));
         return;
       }
+      if (body.id_token === 'valid-google-token-shop') {
+        res.end(JSON.stringify({
+          access_token: 'mock-access-shop',
+          user: {
+            id: 'sb-shop-1',
+            email: 'shop.owner@example.com',
+            user_metadata: { full_name: 'Pending Shop Owner' },
+          },
+        }));
+        return;
+      }
       res.end(JSON.stringify({
         access_token: 'mock-access',
         user: {
@@ -76,12 +87,12 @@ async function waitReady() {
   return false;
 }
 
-function client() {
+function client(target = base) {
   let cookie = '';
   return {
     get cookie() { return cookie; },
     async req(path, { method = 'GET', body } = {}) {
-      const res = await fetch(`${base}${path}`, {
+      const res = await fetch(`${target}${path}`, {
         method,
         headers: {
           ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
@@ -251,6 +262,67 @@ try {
     assert('ADMIN_PHONE/ADMIN_PASSWORD creates admin on first run', boot.status === 200 && boot.data.user.role === 'admin', JSON.stringify(boot.data));
     const demo = await login('9000000009', 'demo1234');
     assert('demo admin login blocked when DEMO_SEED is unset', demo.status === 401 || demo.status === 403, `${demo.status} ${JSON.stringify(demo.data)}`);
+
+    // Verify Fix 1: admin can save state rules on a fresh production database (DEMO_SEED unset).
+    const prodAdmin = client(base2);
+    await prodAdmin.req('/api/auth/login', { method: 'POST', body: { phone: '9000000011', password: 'AdminTest123' } });
+    const savedRules = await prodAdmin.req('/api/admin/rules', {
+      method: 'PATCH',
+      body: { minAge: 21, maxSpirit: 4, maxBeer: 8, openTime: '10:00', closeTime: '22:00', deliveryEnabled: true },
+    });
+    const prodOverview = await prodAdmin.req('/api/admin/overview');
+    assert(
+      'empty DB saves and persists state rules',
+      savedRules.status === 200 && prodOverview.data?.rules?.maxSpirit === 4 && prodOverview.data?.rules?.maxBeer === 8 && prodOverview.data?.rules?.openTime === '10:00',
+      JSON.stringify(prodOverview.data?.rules),
+    );
+
+    // Verify Fix 2: new rider signup starts PENDING and cannot go online until admin approves.
+    const newRider = client(base2);
+    const riderReg = await newRider.req('/api/auth/register', {
+      method: 'POST',
+      body: {
+        name: 'Pending Rider', phone: '9333300001', password: 'Password123', role: 'rider',
+        vehicleType: 'Bike', vehicleNo: 'TS09 ZZ 1111', dlNo: 'DL-TS-2026-11111',
+        photoUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/rider/test.jpg',
+        acceptedTerms: true, ageConfirmed: true,
+      },
+    });
+    const riderPendingOverview = await newRider.req('/api/rider/overview');
+    const riderOnlineBlocked = await newRider.req('/api/rider/status', { method: 'PATCH', body: { isOnline: true } });
+    assert(
+      'new rider signup starts PENDING and is blocked from going online',
+      riderReg.status === 200 && riderReg.data?.user?.status === 'PENDING' && riderPendingOverview.data?.pending === true && riderOnlineBlocked.status === 403,
+      `${riderReg.status}/${riderReg.data?.user?.status}/${riderOnlineBlocked.status}`,
+    );
+    const approveRider = await prodAdmin.req('/api/admin/approve', { method: 'POST', body: { kind: 'rider', id: riderReg.data.user.id, status: 'APPROVED' } });
+    const riderOnlineAfter = await newRider.req('/api/rider/status', { method: 'PATCH', body: { isOnline: true } });
+    assert('approved rider can go online', approveRider.status === 200 && riderOnlineAfter.status === 200 && riderOnlineAfter.data?.isOnline === true);
+
+    // Verify Fix 2: new shop Google signup starts PENDING and cannot open until admin approves.
+    const newShop = client(base2);
+    const shopGoogle = await newShop.req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-shop' } });
+    const shopComplete = await newShop.req('/api/auth/google/complete', {
+      method: 'POST',
+      body: {
+        pendingToken: shopGoogle.data?.pendingToken, role: 'shop', name: 'Pending Shop Owner', phone: '9333300002',
+        shopName: 'Pending Wines', licenceNo: 'TS-EXC-PEND-1', area: 'Madhapur', address: 'Plot 99, Main Road, Madhapur',
+        lat: 17.445, lng: 78.386,
+        photoUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/shop/test.jpg',
+        licencePhotoUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/licence/test.jpg',
+        acceptedTerms: true, ageConfirmed: true,
+      },
+    });
+    const shopPendingOverview = await newShop.req('/api/shop/overview');
+    const shopOpenBlocked = await newShop.req('/api/shop/settings', { method: 'PATCH', body: { isOpen: true } });
+    assert(
+      'new shop signup starts PENDING and is blocked from opening',
+      shopComplete.status === 200 && shopComplete.data?.user?.status === 'PENDING' && shopPendingOverview.data?.pending === true && shopOpenBlocked.status === 403,
+      `${shopComplete.status}/${shopComplete.data?.user?.status}/${shopOpenBlocked.status}`,
+    );
+    const approveShop = await prodAdmin.req('/api/admin/approve', { method: 'POST', body: { kind: 'shop', id: shopPendingOverview.data.shop.id, status: 'APPROVED' } });
+    const shopOpenAfter = await newShop.req('/api/shop/settings', { method: 'PATCH', body: { isOpen: true } });
+    assert('approved shop can open', approveShop.status === 200 && shopOpenAfter.status === 200 && shopOpenAfter.data?.isOpen === true);
   }
   child2.kill('SIGTERM');
 } catch (error) {

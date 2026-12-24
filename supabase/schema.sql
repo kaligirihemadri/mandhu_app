@@ -181,3 +181,8 @@ ALTER TABLE ledger ENABLE ROW LEVEL SECURITY;
 ALTER TABLE problem_reports ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE upload_tokens ENABLE ROW LEVEL SECURITY;
+
+INSERT INTO state_rules
+  (state_code, state_name, min_age, delivery_enabled, open_time, close_time, max_spirit, max_beer)
+  VALUES ('AP', 'Andhra Pradesh / Telangana', 21, 1, '00:00', '23:59', 3, 6)
+  ON CONFLICT (state_code) DO NOTHING;

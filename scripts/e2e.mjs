@@ -270,12 +270,17 @@ existingShop: {
     break existingShop;
   }
   r = await newShopC.call('/api/auth/register', 'POST', { ...base, acceptedTerms: true, ageConfirmed: true });
-  ok(r.status === 200 && r.data.user.role === 'shop' && r.data.user.status === 'APPROVED' && r.data.user.termsAccepted === true, 'new shop registered and approved');
+  ok(r.status === 200 && r.data.user.role === 'shop' && r.data.user.status === 'PENDING' && r.data.user.termsAccepted === true, 'new shop registered as pending approval');
   r = await newShopC.call('/api/shop/overview');
-  ok(r.status === 200 && r.data.pending === false && !!r.data.shop, 'new shop can open its dashboard');
+  const newShopId = r.data.shop?.id;
+  ok(r.status === 200 && r.data.pending === true && r.data.pendingStatus === 'PENDING' && !!newShopId, 'new shop sees pending approval screen');
   ok(r.data.shop?.photoUrl === photo && r.data.shop?.licencePhotoUrl === licence, 'shop photos are saved and returned');
   r = await newShopC.call('/api/shop/settings', 'PATCH', { isOpen: true });
-  ok(r.status === 200 && r.data.isOpen === true, 'new shop can open for orders');
+  ok(r.status === 403 && r.data.error === 'NOT_APPROVED', 'pending shop cannot open before approval');
+  r = await admin.call('/api/admin/approve', 'POST', { kind: 'shop', id: newShopId, status: 'APPROVED' });
+  ok(r.status === 200, 'admin approves new shop');
+  r = await newShopC.call('/api/shop/settings', 'PATCH', { isOpen: true });
+  ok(r.status === 200 && r.data.isOpen === true, 'approved shop can open for orders');
   const newName = 'Test Wines Updated ' + String(Date.now()).slice(-4);
   r = await newShopC.call('/api/shop/profile', 'PATCH', { name: newName, photoUrl: photo, licencePhotoUrl: licence });
   ok(r.status === 200, 'shop can update its name and photos');
@@ -293,10 +298,17 @@ ok(r.status === 400 && r.data.error === 'BAD_RIDER_PHOTO', 'driver sign-up requi
 r = await newRiderC.call('/api/auth/register', 'POST', { ...riderBase, vehicleType: '' });
 ok(r.status === 400 && r.data.error === 'BAD_VEHICLE_TYPE', 'driver sign-up requires a vehicle type');
 r = await newRiderC.call('/api/auth/register', 'POST', riderBase);
-ok(r.status === 200 && r.data.user.role === 'rider' && r.data.user.status === 'APPROVED' && r.data.user.termsAccepted === true, 'new driver registered and approved');
+const newRiderId = r.data.user?.id;
+ok(r.status === 200 && r.data.user.role === 'rider' && r.data.user.status === 'PENDING' && r.data.user.termsAccepted === true, 'new driver registered as pending approval');
 r = await newRiderC.call('/api/rider/overview');
-ok(r.status === 200 && r.data.pending === false && r.data.rider?.status === 'APPROVED', 'new driver can go online');
+ok(r.status === 200 && r.data.pending === true && r.data.pendingStatus === 'PENDING' && r.data.rider?.status === 'PENDING', 'new driver sees pending approval screen');
 ok(r.data.rider?.vehicleType === 'Bike' && r.data.rider?.photoUrl === riderPhoto, 'driver vehicle type and photo are saved');
+r = await newRiderC.call('/api/rider/status', 'PATCH', { isOnline: true });
+ok(r.status === 403 && r.data.error === 'NOT_APPROVED', 'pending driver cannot go online before approval');
+r = await admin.call('/api/admin/approve', 'POST', { kind: 'rider', id: newRiderId, status: 'APPROVED' });
+ok(r.status === 200, 'admin approves new driver');
+r = await newRiderC.call('/api/rider/status', 'PATCH', { isOnline: true });
+ok(r.status === 200 && r.data.isOnline === true, 'approved driver can go online');
 
 console.log(failed === 0 ? '\nALL CHECKS PASSED' : `\n${failed} CHECK(S) FAILED`);
 process.exitCode = failed === 0 ? 0 : 1;
