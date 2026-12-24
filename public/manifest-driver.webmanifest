@@ -1,0 +1,23 @@
+{
+  "name": "BottleRoute Driver — Delivery app",
+  "short_name": "BottleRoute Driver",
+  "description": "Driver app: go online, claim packed orders, navigate to the shop and customer and track your earnings.",
+  "id": "/driver-app",
+  "start_url": "/rider",
+  "scope": "/",
+  "display": "standalone",
+  "display_override": ["standalone", "minimal-ui"],
+  "orientation": "portrait-primary",
+  "background_color": "#EEF4FF",
+  "theme_color": "#1D4ED8",
+  "categories": ["business", "navigation", "food"],
+  "icons": [
+    { "src": "/icons/rider-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/rider-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/rider-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ],
+  "shortcuts": [
+    { "name": "Delivery jobs", "short_name": "Jobs", "url": "/rider?tab=jobs", "icons": [{ "src": "/icons/rider-192.png", "sizes": "192x192", "type": "image/png" }] },
+    { "name": "Earnings", "short_name": "Earnings", "url": "/rider?tab=earnings", "icons": [{ "src": "/icons/rider-192.png", "sizes": "192x192", "type": "image/png" }] }
+  ]
+}

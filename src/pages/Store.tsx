@@ -104,6 +104,12 @@ export function StorePage() {
             className="relative mb-4 overflow-hidden rounded-[28px] p-5 text-white shadow-[var(--shadow-float)] lg:p-7"
             style={{ background: `linear-gradient(130deg, ${shop.color} 0%, ${shop.color}cf 58%, #2b1542 100%)` }}
           >
+            {shop.photoUrl && (
+              <>
+                <img src={shop.photoUrl} alt={`${shop.name} shop photo`} className="absolute inset-0 h-full w-full object-cover opacity-45" />
+                <span className="absolute inset-0 bg-gradient-to-r from-black/45 via-black/15 to-black/10" />
+              </>
+            )}
             <span className="absolute -right-10 -top-16 h-48 w-48 rounded-full bg-white/10 blur-2xl" />
             <span className="absolute -bottom-16 right-24 h-40 w-40 rounded-full bg-accent/20 blur-3xl" />
             <div className="relative flex items-start justify-between gap-4">
@@ -122,14 +128,16 @@ export function StorePage() {
                   <span className="inline-flex items-center gap-1 rounded-full bg-white/15 px-2.5 py-1.5 backdrop-blur"><BadgeCheck size={13} /> Licence verified</span>
                 </div>
               </div>
-              <div className="hidden shrink-0 items-end sm:flex">
-                <div className="rounded-3xl bg-white/10 p-2.5 backdrop-blur" style={{ transform: 'rotate(-7deg)' }}>
-                  <BottleArt category={shop.products[1]?.category ?? 'beer'} label={shop.name} className="h-24 w-16 lg:h-28 lg:w-20" />
+              {!shop.photoUrl && (
+                <div className="hidden shrink-0 items-end sm:flex">
+                  <div className="rounded-3xl bg-white/10 p-2.5 backdrop-blur" style={{ transform: 'rotate(-7deg)' }}>
+                    <BottleArt category={shop.products[1]?.category ?? 'beer'} label={shop.name} className="h-24 w-16 lg:h-28 lg:w-20" />
+                  </div>
+                  <div className="rounded-3xl bg-white/15 p-3 backdrop-blur" style={{ transform: 'translateY(-8px)' }}>
+                    <BottleArt category={shop.products[0]?.category ?? 'whisky'} label={shop.name} className="h-28 w-20 lg:h-36 lg:w-24" />
+                  </div>
                 </div>
-                <div className="rounded-3xl bg-white/15 p-3 backdrop-blur" style={{ transform: 'translateY(-8px)' }}>
-                  <BottleArt category={shop.products[0]?.category ?? 'whisky'} label={shop.name} className="h-28 w-20 lg:h-36 lg:w-24" />
-                </div>
-              </div>
+              )}
               <span className="absolute -bottom-8 left-2 -z-0 font-display text-[120px] font-extrabold leading-none text-white/[0.06]" aria-hidden="true">{initials(shop.name)}</span>
             </div>
           </section>

@@ -18,18 +18,27 @@ export function ShopCard({ shop }: { shop: Shop }) {
           className="relative flex h-[104px] w-[96px] shrink-0 items-end justify-center overflow-hidden rounded-2xl lg:h-36 lg:w-full lg:rounded-none"
           style={{ background: `linear-gradient(140deg, ${shop.color} 0%, ${shop.color}c9 55%, #2b1542 100%)` }}
         >
-          <span className="absolute -right-4 -top-5 h-20 w-20 rounded-full bg-white/10" />
-          <span className="absolute left-0 top-0 font-display text-[68px] font-extrabold leading-none text-white/10 lg:text-[96px]">
-            {initials(shop.name).slice(0, 1)}
-          </span>
-          <span className="absolute left-2 top-2 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide backdrop-blur">
+          {shop.photoUrl ? (
+            <>
+              <img src={shop.photoUrl} alt={`${shop.name} shop photo`} loading="lazy" className="absolute inset-0 h-full w-full object-cover transition duration-300 group-hover:scale-105" />
+              <span className="absolute inset-0 bg-gradient-to-t from-black/55 via-black/5 to-black/10" />
+            </>
+          ) : (
+            <>
+              <span className="absolute -right-4 -top-5 h-20 w-20 rounded-full bg-white/10" />
+              <span className="absolute left-0 top-0 font-display text-[68px] font-extrabold leading-none text-white/10 lg:text-[96px]">
+                {initials(shop.name).slice(0, 1)}
+              </span>
+              <BottleArt category={shop.products[0]?.category ?? 'whisky'} label={shop.name} className="relative z-10 h-[86px] w-auto opacity-95 drop-shadow-xl transition duration-300 group-hover:scale-105 lg:h-28" />
+              <BottleArt category={shop.products[1]?.category ?? 'wine'} label={shop.name} className="relative z-10 -ml-3 h-[66px] w-auto opacity-90 drop-shadow-xl lg:h-24" />
+            </>
+          )}
+          <span className="absolute left-2 top-2 z-10 rounded-full bg-white/90 px-2 py-0.5 text-[10px] font-extrabold uppercase tracking-wide backdrop-blur">
             {shop.isOpen ? <span className="text-success">● Open</span> : <span className="text-muted">Closed</span>}
           </span>
-          <span className="absolute right-2 top-2 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-extrabold text-ink backdrop-blur">
+          <span className="absolute right-2 top-2 z-10 inline-flex items-center gap-1 rounded-full bg-white/90 px-2 py-0.5 text-[11px] font-extrabold text-ink backdrop-blur">
             <Star size={11} className="fill-amber-400 text-amber-400" /> {shop.rating.toFixed(1)}
           </span>
-          <BottleArt category={shop.products[0]?.category ?? 'whisky'} label={shop.name} className="relative z-10 h-[86px] w-auto opacity-95 drop-shadow-xl transition duration-300 group-hover:scale-105 lg:h-28" />
-          <BottleArt category={shop.products[1]?.category ?? 'wine'} label={shop.name} className="relative z-10 -ml-3 h-[66px] w-auto opacity-90 drop-shadow-xl lg:h-24" />
         </div>
 
         <div className="flex min-w-0 flex-1 flex-col justify-center lg:p-4">

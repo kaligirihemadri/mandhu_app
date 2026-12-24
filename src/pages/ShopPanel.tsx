@@ -675,11 +675,11 @@ export function ShopPanel() {
               {blocked ? <ShieldAlert size={32} /> : <Clock size={32} />}
             </span>
             <span className={`badge mt-4 ${blocked ? 'bg-danger-soft text-danger' : 'bg-warn-soft text-warn'}`}>{blocked ? 'BLOCKED' : 'PENDING APPROVAL'}</span>
-            <h2 className="mt-2 font-display text-[28px] font-extrabold leading-tight">{blocked ? 'Your shop is blocked' : 'Your shop is under review'}</h2>
+            <h2 className="mt-2 font-display text-[28px] font-extrabold leading-tight">{blocked ? 'Your shop is blocked' : 'Your shop is not active yet'}</h2>
             <p className="mx-auto mt-2 max-w-md text-sm leading-relaxed text-muted">
               {blocked
                 ? 'This shop is blocked. Contact support to review your licence details. You cannot accept orders while blocked.'
-                : 'This shop is waiting for a licence check. Once approved, this panel opens automatically for orders and inventory.'}
+                : 'This shop is not active right now. Contact support or refresh to check your shop status.'}
             </p>
             {data.shop && (
               <div className="mx-auto mt-5 max-w-md space-y-2 rounded-2xl bg-page/70 p-4 text-left text-sm">

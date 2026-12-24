@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Bike, Delete, Info, LocateFixed, LogOut, MapPin, Plus, ShieldCheck, Store, Trash2, UserRound,
 } from 'lucide-react';
-import type { Address, HomeData } from '../../shared/types';
+import type { Address, HomeData, ShopOverview } from '../../shared/types';
 import { money, ROLE_HOME } from '../../shared/types';
 import { DEFAULT_CENTER } from '../../shared/geo';
 import { useAuth } from '../lib/auth';
@@ -11,7 +11,10 @@ import { api } from '../lib/api';
 import { useToast } from '../lib/toast';
 import { formatDay, initials, roleLabel } from '../lib/format';
 import { AppShell } from '../components/AppShell';
+import { useAuthConfig } from '../lib/config';
 import { InstallBanner } from '../components/InstallBanner';
+import { ImageUpload } from '../components/ImageUpload';
+import { LocationPicker, type GeoPoint } from '../components/LocationPicker';
 import { Spinner } from '../components/ui';
 
 export function ProfilePage() {
@@ -28,6 +31,16 @@ export function ProfilePage() {
   const [locating, setLocating] = useState(false);
   const [saving, setSaving] = useState(false);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const { config } = useAuthConfig();
+  const [shopInfo, setShopInfo] = useState<ShopOverview['shop']>(null);
+  const [shopLoading, setShopLoading] = useState(false);
+  const [shopNameInput, setShopNameInput] = useState('');
+  const [shopAreaInput, setShopAreaInput] = useState('');
+  const [shopAddressInput, setShopAddressInput] = useState('');
+  const [shopCoords, setShopCoords] = useState<GeoPoint | null>(null);
+  const [shopPhotoInput, setShopPhotoInput] = useState('');
+  const [licencePhotoInput, setLicencePhotoInput] = useState('');
+  const [shopSaving, setShopSaving] = useState(false);
 
   const loadAddresses = useCallback(async () => {
     if (!user || user.role !== 'customer') return;
@@ -42,7 +55,58 @@ export function ProfilePage() {
 
   useEffect(() => { void loadAddresses(); }, [loadAddresses]);
 
+  const loadShop = useCallback(async () => {
+    if (!user || user.role !== 'shop') return;
+    setShopLoading(true);
+    try {
+      const res = await api<ShopOverview>('/api/shop/overview');
+      setShopInfo(res.shop);
+      if (res.shop) {
+        setShopNameInput(res.shop.name);
+        setShopAreaInput(res.shop.area);
+        setShopAddressInput(res.shop.address);
+        setShopCoords({ lat: res.shop.lat, lng: res.shop.lng });
+        setShopPhotoInput(res.shop.photoUrl ?? '');
+        setLicencePhotoInput(res.shop.licencePhotoUrl ?? '');
+      }
+    } catch { /* keep the old values */ } finally {
+      setShopLoading(false);
+    }
+  }, [user]);
+
+  useEffect(() => { void loadShop(); }, [loadShop]);
+
   if (!user) return null;
+
+  const saveShop = async () => {
+    if (shopNameInput.trim().length < 3) { show('Enter the wine shop name.', 'warning'); return; }
+    if (shopAreaInput.trim().length < 2) { show('Enter the shop area.', 'warning'); return; }
+    if (shopAddressInput.trim().length < 6) { show('Enter the full shop address.', 'warning'); return; }
+    if (!shopCoords) { show('Update the shop location first.', 'warning'); return; }
+    if (!shopPhotoInput || !licencePhotoInput) { show('Upload both the shop photo and licence photo.', 'warning'); return; }
+    setShopSaving(true);
+    try {
+      await api('/api/shop/profile', {
+        method: 'PATCH',
+        body: {
+          name: shopNameInput.trim(),
+          area: shopAreaInput.trim(),
+          address: shopAddressInput.trim(),
+          lat: shopCoords.lat,
+          lng: shopCoords.lng,
+          photoUrl: shopPhotoInput,
+          licencePhotoUrl: licencePhotoInput,
+        },
+      });
+      show('Shop profile saved. Customers see the new details right away.', 'success');
+      await refresh();
+      await loadShop();
+    } catch (e: any) {
+      show(e?.message ?? 'Could not save the shop profile.', 'error');
+    } finally {
+      setShopSaving(false);
+    }
+  };
 
   const RoleIcon = user.role === 'shop' ? Store : user.role === 'rider' ? Bike : user.role === 'admin' ? ShieldCheck : UserRound;
 
@@ -245,6 +309,53 @@ export function ProfilePage() {
 
           <div className="space-y-4">
             <InstallBanner onLogin />
+
+            {user.role === 'shop' && (
+              <div className="card p-4 lg:p-5">
+                <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Store size={19} className="text-brand" /> Shop profile &amp; photos</h3>
+                <p className="mt-1 text-xs leading-relaxed text-muted">Publish your shop name, address, live location and real photos. Customers see these on your shop card.</p>
+                {shopLoading && !shopInfo ? (
+                  <div className="mt-3 space-y-2"><div className="skeleton h-11 w-full" /><div className="skeleton h-11 w-full" /></div>
+                ) : !shopInfo ? (
+                  <p className="mt-3 rounded-2xl bg-page/70 px-3.5 py-3 text-xs text-muted">No shop is linked to this account yet.</p>
+                ) : (
+                  <div className="mt-3 space-y-3">
+                    <div>
+                      <label className="label" htmlFor="profile-shop-name">Shop name</label>
+                      <input id="profile-shop-name" className="input" value={shopNameInput} onChange={(e) => setShopNameInput(e.target.value)} maxLength={80} />
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="profile-shop-area">Area</label>
+                      <input id="profile-shop-area" className="input" value={shopAreaInput} onChange={(e) => setShopAreaInput(e.target.value)} maxLength={60} />
+                    </div>
+                    <div>
+                      <label className="label" htmlFor="profile-shop-address">Full shop address</label>
+                      <textarea id="profile-shop-address" className="input min-h-[78px] py-2.5" value={shopAddressInput} onChange={(e) => setShopAddressInput(e.target.value)} maxLength={180} />
+                    </div>
+                    <LocationPicker value={shopCoords} onChange={setShopCoords} hint="Update the pin if your shop moved. Customers use this for distance and the rider uses it for pickup." />
+                    <ImageUpload
+                      label="Real shop photo"
+                      hint="Show your shop board and entrance."
+                      kind="shop"
+                      value={shopPhotoInput}
+                      onChange={setShopPhotoInput}
+                      uploadsConfigured={config.uploadsConfigured}
+                    />
+                    <ImageUpload
+                      label="Excise licence photo"
+                      hint="A clear photo of your licence."
+                      kind="licence"
+                      value={licencePhotoInput}
+                      onChange={setLicencePhotoInput}
+                      uploadsConfigured={config.uploadsConfigured}
+                    />
+                    <button type="button" onClick={() => void saveShop()} disabled={shopSaving} className="btn-primary w-full !min-h-11 text-sm">
+                      {shopSaving ? <Spinner className="h-4 w-4" /> : <Store size={16} />} Save shop profile
+                    </button>
+                  </div>
+                )}
+              </div>
+            )}
 
             <div className="card p-4 lg:p-5">
               <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Info size={19} className="text-brand" /> Demo mode notes</h3>

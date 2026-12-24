@@ -31,6 +31,28 @@ const anon = new Client('anon');
 let r = await anon.call('/api/auth/me');
 ok(r.status === 401, 'unauthenticated /me is 401');
 
+r = await anon.call('/api/auth/config');
+ok(r.status === 200 && typeof r.data.googleConfigured === 'boolean' && typeof r.data.uploadsConfigured === 'boolean', 'auth config endpoint returns Google and upload flags');
+const authConfig = r.data;
+if (!authConfig.googleConfigured) {
+  r = await anon.call('/api/auth/google', 'POST', { credential: 'test-token' });
+  ok(r.status === 503 && r.data.error === 'GOOGLE_NOT_CONFIGURED', 'Google login reports not configured when client id is missing');
+} else {
+  r = await anon.call('/api/auth/google', 'POST', { credential: 'bad.token.value' });
+  ok(r.status === 401 && r.data.error === 'INVALID_GOOGLE_TOKEN', 'Google login rejects an invalid ID token');
+}
+if (!authConfig.uploadsConfigured) {
+  r = await anon.call('/api/uploads/sign', 'POST', { kind: 'shop', signup: true });
+  ok(r.status === 503 && r.data.error === 'UPLOADS_NOT_CONFIGURED', 'photo upload reports Cloudinary not configured');
+} else {
+  r = await anon.call('/api/uploads/sign', 'POST', { kind: 'shop', signup: true });
+  ok(r.status === 200 && !!r.data.cloudName && !!r.data.signature && r.data.folder === 'bottleroute/shop', 'photo upload signs Cloudinary params');
+  r = await anon.call('/api/uploads/sign', 'POST', { kind: 'shop', signup: false });
+  ok(r.status === 401, 'photo upload signing requires login or sign-up');
+}
+r = await anon.call('/api/auth/google/complete', 'POST', { pendingToken: 'not-a-real-token', role: 'customer', phone: '9099999999', acceptedTerms: true, ageConfirmed: true, dob: '1995-01-01', name: 'Test User' });
+ok(r.status === 400 && r.data.error === 'GOOGLE_SESSION_EXPIRED', 'Google profile completion rejects an invalid pending token');
+
 const cust = new Client('customer');
 const cu = await cust.login('9000000001');
 ok(cu.role === 'customer', 'customer login');
@@ -45,11 +67,27 @@ const stockBefore = prod.stock;
 const addr = r.data.addresses[0];
 ok(!!addr, 'customer has default address');
 
-// Underage registration
+// Registration rules: terms/age ticks, underage, mandatory phone
 const bad = new Client('underage');
 const year = new Date(Date.now() + 330 * 60000).getUTCFullYear() - 18;
-r = await bad.call('/api/auth/register', 'POST', { name: 'Test Minor', phone: '9111111111', password: 'demo1234', role: 'customer', dob: `${year}-01-01` });
-ok(r.status === 403 && r.data.error === 'AGE_NOT_ELIGIBLE', 'underage registration blocked');
+r = await bad.call('/api/auth/register', 'POST', { name: 'No Terms', phone: '9111111111', password: 'demo1234', role: 'customer', dob: '1995-01-01' });
+ok(r.status === 400 && r.data.error === 'TERMS_REQUIRED', 'sign-up blocked without age and rules ticks');
+r = await bad.call('/api/auth/register', 'POST', { name: 'No Phone', phone: '', password: 'demo1234', role: 'rider', vehicleType: 'Bike', vehicleNo: 'TS01 AA 0001', dlNo: 'DL-TEST-1', photoUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/rider/test.jpg', acceptedTerms: true, ageConfirmed: true });
+ok(r.status === 400 && r.data.error === 'BAD_PHONE', 'mobile number is mandatory');
+r = await bad.call('/api/auth/register', 'POST', { name: 'Test Minor', phone: '9111111111', password: 'demo1234', role: 'customer', dob: `${year}-01-01`, acceptedTerms: true, ageConfirmed: true });
+if (authConfig.googleConfigured) {
+  ok(r.status === 403 && r.data.error === 'USE_GOOGLE', 'new customer registration requires Google when configured');
+} else {
+  ok(r.status === 403 && r.data.error === 'AGE_NOT_ELIGIBLE', 'underage registration blocked');
+}
+
+// Existing users must accept terms once; missing ticks are rejected
+const termsC = new Client('terms');
+await termsC.login('9000000004');
+r = await termsC.call('/api/auth/accept-terms', 'POST', { acceptedTerms: false, ageConfirmed: false });
+ok(r.status === 400 && r.data.error === 'TERMS_REQUIRED', 'accept-terms rejects missing ticks');
+r = await termsC.call('/api/auth/accept-terms', 'POST', { acceptedTerms: true, ageConfirmed: true });
+ok(r.status === 200 && r.data.user.termsAccepted === true, 'existing user can accept terms and age');
 
 // Quantity limit and bad cart
 r = await cust.call('/api/orders', 'POST', { shopId: 's-madhapur', addressId: addr.id, payMethod: 'CASH', idempotencyKey: 'limit-' + Date.now(), items: [{ productId: prod.id, qty: 4 }] });
@@ -197,23 +235,56 @@ const brandId = r.data.brand.id;
 r = await shopC.call('/api/shop/products', 'POST', { brandId, sizeMl: 750, mrp: 2000, price: 1900, stock: 5 });
 ok(r.status === 200, 'new brand can be added to inventory');
 
-// New shop registration opens right away (no admin step)
-const newShopPhone = '92222' + String(Date.now()).slice(-5);
-const newShopC = new Client('newshop');
-r = await newShopC.call('/api/auth/register', 'POST', { name: 'Test Owner', phone: newShopPhone, password: 'demo1234', role: 'shop', shopName: 'Test Wines', licenceNo: 'TS-TEST-' + Date.now(), area: 'Kondapur', address: 'Test address, Kondapur' });
-ok(r.status === 200 && r.data.user.role === 'shop' && r.data.user.status === 'APPROVED', 'new shop registered and approved');
-r = await newShopC.call('/api/shop/overview');
-ok(r.status === 200 && r.data.pending === false && !!r.data.shop, 'new shop can open its dashboard');
-r = await newShopC.call('/api/shop/settings', 'PATCH', { isOpen: true });
-ok(r.status === 200 && r.data.isOpen === true, 'new shop can open for orders');
+// New shop registration: mandatory phone, location, licence photo and shop photo
+existingShop: {
+  const newShopPhone = '92222' + String(Date.now()).slice(-5);
+  const newShopC = new Client('newshop');
+  const photo = 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/shops/test.jpg';
+  const licence = 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/licence/test.jpg';
+  const base = { name: 'Test Owner', phone: newShopPhone, password: 'demo1234', role: 'shop', shopName: 'Test Wines', licenceNo: 'TS-TEST-' + Date.now(), area: 'Kondapur', address: 'Test address, Kondapur', lat: 17.4948, lng: 78.3996, photoUrl: photo, licencePhotoUrl: licence };
+  r = await newShopC.call('/api/auth/register', 'POST', { ...base, acceptedTerms: true, ageConfirmed: true, phone: '' });
+  ok(r.status === 400 && r.data.error === 'BAD_PHONE', 'shop sign-up requires a mobile number');
+  if (!authConfig.googleConfigured) {
+    r = await newShopC.call('/api/auth/register', 'POST', { ...base, acceptedTerms: true, ageConfirmed: true, photoUrl: '' });
+    ok(r.status === 400 && r.data.error === 'BAD_SHOP_PHOTO', 'shop sign-up requires a real shop photo');
+    r = await newShopC.call('/api/auth/register', 'POST', { ...base, acceptedTerms: true, ageConfirmed: true, licencePhotoUrl: '' });
+    ok(r.status === 400 && r.data.error === 'BAD_LICENCE_PHOTO', 'shop sign-up requires a licence photo');
+    r = await newShopC.call('/api/auth/register', 'POST', { ...base, acceptedTerms: true, ageConfirmed: true, lat: undefined, lng: undefined });
+    ok(r.status === 400 && r.data.error === 'BAD_LOCATION', 'shop sign-up requires location access');
+  }
+  if (authConfig.googleConfigured) {
+    r = await newShopC.call('/api/auth/register', 'POST', { ...base, acceptedTerms: true, ageConfirmed: true });
+    ok(r.status === 403 && r.data.error === 'USE_GOOGLE', 'new shop sign-up requires Google when configured');
+    break existingShop;
+  }
+  r = await newShopC.call('/api/auth/register', 'POST', { ...base, acceptedTerms: true, ageConfirmed: true });
+  ok(r.status === 200 && r.data.user.role === 'shop' && r.data.user.status === 'APPROVED' && r.data.user.termsAccepted === true, 'new shop registered and approved');
+  r = await newShopC.call('/api/shop/overview');
+  ok(r.status === 200 && r.data.pending === false && !!r.data.shop, 'new shop can open its dashboard');
+  ok(r.data.shop?.photoUrl === photo && r.data.shop?.licencePhotoUrl === licence, 'shop photos are saved and returned');
+  r = await newShopC.call('/api/shop/settings', 'PATCH', { isOpen: true });
+  ok(r.status === 200 && r.data.isOpen === true, 'new shop can open for orders');
+  const newName = 'Test Wines Updated ' + String(Date.now()).slice(-4);
+  r = await newShopC.call('/api/shop/profile', 'PATCH', { name: newName, photoUrl: photo, licencePhotoUrl: licence });
+  ok(r.status === 200, 'shop can update its name and photos');
+  r = await newShopC.call('/api/shop/overview');
+  ok(r.data.shop?.name === newName, 'shop profile name is published');
+}
 
-// New rider registration opens right away (no admin step)
+// New rider registration: Rapido-style details and photo
 const newRiderPhone = '94444' + String(Date.now()).slice(-5);
 const newRiderC = new Client('newrider');
-r = await newRiderC.call('/api/auth/register', 'POST', { name: 'Test Rider', phone: newRiderPhone, password: 'demo1234', role: 'rider', vehicleNo: 'TS01 XY 9999', dlNo: 'DL-TEST-' + Date.now() });
-ok(r.status === 200 && r.data.user.role === 'rider' && r.data.user.status === 'APPROVED', 'new rider registered and approved');
+const riderPhoto = 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/rider/test.jpg';
+const riderBase = { name: 'Test Rider', phone: newRiderPhone, password: 'demo1234', role: 'rider', vehicleType: 'Bike', vehicleNo: 'TS01 XY 9999', dlNo: 'DL-TEST-' + Date.now(), photoUrl: riderPhoto, acceptedTerms: true, ageConfirmed: true };
+r = await newRiderC.call('/api/auth/register', 'POST', { ...riderBase, photoUrl: '' });
+ok(r.status === 400 && r.data.error === 'BAD_RIDER_PHOTO', 'driver sign-up requires a photo');
+r = await newRiderC.call('/api/auth/register', 'POST', { ...riderBase, vehicleType: '' });
+ok(r.status === 400 && r.data.error === 'BAD_VEHICLE_TYPE', 'driver sign-up requires a vehicle type');
+r = await newRiderC.call('/api/auth/register', 'POST', riderBase);
+ok(r.status === 200 && r.data.user.role === 'rider' && r.data.user.status === 'APPROVED' && r.data.user.termsAccepted === true, 'new driver registered and approved');
 r = await newRiderC.call('/api/rider/overview');
-ok(r.status === 200 && r.data.pending === false && r.data.rider?.status === 'APPROVED', 'new rider can go online');
+ok(r.status === 200 && r.data.pending === false && r.data.rider?.status === 'APPROVED', 'new driver can go online');
+ok(r.data.rider?.vehicleType === 'Bike' && r.data.rider?.photoUrl === riderPhoto, 'driver vehicle type and photo are saved');
 
 console.log(failed === 0 ? '\nALL CHECKS PASSED' : `\n${failed} CHECK(S) FAILED`);
 process.exitCode = failed === 0 ? 0 : 1;

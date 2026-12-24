@@ -12,13 +12,19 @@ import {
   SESSION_COOKIE, SESSION_TTL_MS, hashPassword, randomSalt, randomToken, safeEqual, sha256Hex,
   toUser, type UserRow,
 } from './auth';
+import { verifyGoogleIdToken } from './google';
+import { cloudinaryConfig, isCloudinaryImageUrl, signCloudinaryUpload } from './uploads';
 import {
   DELIVERY_FEE, MAX_CODE_ATTEMPTS, PLATFORM_FEE, SHOP_COMMISSION, SHOP_RESPONSE_MS,
   ageOnDay, expireStaleOrders, inSaleWindow, istAt, istNow, loadOrder, loadOrderRows, loadOrders,
   mapAddress, mapProduct, readRules, timeToMinutes, type Viewer,
 } from './orders';
 
-type Bindings = { DB: D1Database; ASSETS: Fetcher };
+type Bindings = {
+  DB: D1Database; ASSETS: Fetcher;
+  GOOGLE_CLIENT_ID?: string;
+  CLOUDINARY_CLOUD_NAME?: string; CLOUDINARY_API_KEY?: string; CLOUDINARY_API_SECRET?: string; CLOUDINARY_URL?: string;
+};
 type Variables = { user: UserRow };
 type AppEnv = { Bindings: Bindings; Variables: Variables };
 type Ctx = Context<AppEnv>;
@@ -124,6 +130,92 @@ const validDay = (value: string) => {
 const validCoord = (lat: unknown, lng: unknown) =>
   Number.isFinite(Number(lat)) && Number.isFinite(Number(lng)) &&
   Math.abs(Number(lat)) <= 90 && Math.abs(Number(lng)) <= 180;
+const googleClientId = (env: Bindings) => (env.GOOGLE_CLIENT_ID ?? '').trim();
+const TERMS_VERSION = 'v1';
+
+function requireTerms(b: Record<string, any>) {
+  if (b.acceptedTerms !== true || b.ageConfirmed !== true) {
+    throw bad('TERMS_REQUIRED', 'Tick the 21+ age box and accept the Terms & Rules before you continue.');
+  }
+}
+
+function requirePhoto(value: unknown, code: string, message: string): string {
+  if (!isCloudinaryImageUrl(value)) throw bad(code, message);
+  return value.trim();
+}
+
+const UPLOAD_KINDS = ['shop', 'licence', 'rider'];
+
+type ShopFields = {
+  shopName: string; licenceNo: string; area: string; address: string;
+  lat: number; lng: number; licencePhotoUrl: string; photoUrl: string;
+};
+
+type RiderFields = { vehicleType: string; vehicleNo: string; dlNo: string; photoUrl: string };
+
+function parseDob(b: Record<string, any>, minAge: number): string {
+  const dob = cleanText(b.dob, 10);
+  if (!validDay(dob)) throw bad('BAD_DOB', 'Enter your date of birth.');
+  if (ageOnDay(dob, istNow().day) < minAge) {
+    throw new HttpError(403, 'AGE_NOT_ELIGIBLE', `You must be at least ${minAge} years old to use this app.`);
+  }
+  return dob;
+}
+
+function parseShopFields(b: Record<string, any>): ShopFields {
+  const shopName = cleanText(b.shopName, 80);
+  const licenceNo = cleanText(b.licenceNo, 40);
+  const area = cleanText(b.area, 60);
+  const address = cleanText(b.address, 180);
+  if (shopName.length < 3) throw bad('BAD_SHOP_NAME', 'Enter the wine shop name.');
+  if (licenceNo.length < 4) throw bad('BAD_LICENCE', 'Enter the excise licence number.');
+  if (area.length < 2) throw bad('BAD_AREA', 'Enter the shop area.');
+  if (address.length < 6) throw bad('BAD_ADDRESS', 'Enter the full shop address.');
+  if (!validCoord(b.lat, b.lng) || Number(b.lat) === 0 || Number(b.lng) === 0) {
+    throw bad('BAD_LOCATION', 'Allow location access or set the shop location on the map.');
+  }
+  return {
+    shopName, licenceNo, area, address, lat: Number(b.lat), lng: Number(b.lng),
+    licencePhotoUrl: requirePhoto(b.licencePhotoUrl, 'BAD_LICENCE_PHOTO', 'Upload a photo of the excise licence.'),
+    photoUrl: requirePhoto(b.photoUrl, 'BAD_SHOP_PHOTO', 'Upload a real photo of your shop.'),
+  };
+}
+
+function parseRiderFields(b: Record<string, any>): RiderFields {
+  const vehicleType = cleanText(b.vehicleType, 20);
+  const vehicleNo = cleanText(b.vehicleNo, 24);
+  const dlNo = cleanText(b.dlNo, 40);
+  if (vehicleType.length < 3) throw bad('BAD_VEHICLE_TYPE', 'Choose your vehicle type.');
+  if (vehicleNo.length < 4) throw bad('BAD_VEHICLE', 'Enter the vehicle number.');
+  if (dlNo.length < 4) throw bad('BAD_DL', 'Enter the driving licence number.');
+  return {
+    vehicleType, vehicleNo: vehicleNo.toUpperCase(), dlNo: dlNo.toUpperCase(),
+    photoUrl: requirePhoto(b.photoUrl, 'BAD_RIDER_PHOTO', 'Upload a clear photo of yourself.'),
+  };
+}
+
+async function oauthPending(env: Bindings, token: string) {
+  if (!/^[a-f0-9]{32,128}$/i.test(token)) return null;
+  const hash = await sha256Hex(token);
+  const row = await env.DB.prepare('SELECT * FROM oauth_pending WHERE token_hash = ?').bind(hash).first<any>();
+  if (!row) return null;
+  if (Number(row.expires_at) < Date.now()) {
+    await env.DB.prepare('DELETE FROM oauth_pending WHERE token_hash = ?').bind(hash).run();
+    return null;
+  }
+  return { ...row, tokenHash: hash };
+}
+
+async function sessionUser(env: Bindings, c: Ctx): Promise<UserRow | null> {
+  const token = getCookie(c, SESSION_COOKIE);
+  if (!token) return null;
+  const hash = await sha256Hex(token);
+  const row = await env.DB.prepare(
+    `SELECT u.* FROM sessions s JOIN users u ON u.id = s.user_id
+     WHERE s.token_hash = ? AND s.expires_at > ?`,
+  ).bind(hash, Date.now()).first<UserRow & { blocked: number }>();
+  return row && !row.blocked ? row : null;
+}
 
 async function setSession(c: Ctx, userId: string) {
   const token = randomToken(32);
@@ -160,6 +252,121 @@ async function fullUser(env: Bindings, row: UserRow): Promise<User> {
 /* Auth                                                                */
 /* ------------------------------------------------------------------ */
 
+app.get('/api/auth/config', (c) => {
+  const id = googleClientId(c.env);
+  return c.json({
+    googleClientId: id,
+    googleConfigured: Boolean(id),
+    uploadsConfigured: Boolean(cloudinaryConfig(c.env)),
+    termsVersion: TERMS_VERSION,
+  });
+});
+
+app.post('/api/auth/google', async (c) => {
+  const id = googleClientId(c.env);
+  if (!id) throw new HttpError(503, 'GOOGLE_NOT_CONFIGURED', 'Google login is not set up yet. Add GOOGLE_CLIENT_ID to enable it.');
+  const b = await body(c);
+  const credential = cleanText(b.credential, 8000);
+  if (!credential) throw bad('BAD_GOOGLE_TOKEN', 'Google sign-in did not return a token. Try again.');
+  const profile = await verifyGoogleIdToken(credential, id).catch(() => null);
+  if (!profile) throw new HttpError(401, 'INVALID_GOOGLE_TOKEN', 'Google sign-in could not be verified. Please try again.');
+
+  const linked = await c.env.DB.prepare('SELECT * FROM users WHERE google_sub = ?').bind(profile.sub).first<UserRow & { blocked: number }>();
+  if (linked) {
+    if (linked.blocked) throw new HttpError(403, 'ACCOUNT_BLOCKED', 'This account is blocked. Contact support.');
+    await setSession(c, linked.id);
+    return c.json({ user: await fullUser(c.env, linked) });
+  }
+
+  const now = Date.now();
+  await c.env.DB.prepare('DELETE FROM oauth_pending WHERE expires_at < ?').bind(now).run();
+  const token = randomToken(32);
+  await c.env.DB.prepare(
+    `INSERT INTO oauth_pending (token_hash, google_sub, email, name, picture, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(await sha256Hex(token), profile.sub, profile.email, profile.name, profile.picture ?? null, now + 10 * 60 * 1000, now).run();
+  return c.json({
+    needsProfile: true,
+    pendingToken: token,
+    profile: { name: profile.name, email: profile.email, picture: profile.picture ?? null },
+  });
+});
+
+app.post('/api/auth/google/complete', async (c) => {
+  const b = await body(c);
+  const pending = await oauthPending(c.env, cleanText(b.pendingToken, 200));
+  if (!pending) throw new HttpError(400, 'GOOGLE_SESSION_EXPIRED', 'Google sign-up expired. Tap Google login again.');
+  requireTerms(b);
+
+  const role = cleanText(b.role, 12);
+  if (role !== 'customer' && role !== 'shop') throw bad('BAD_ROLE', 'Choose Customer or Wine shop.');
+  const name = cleanText(b.name, 60) || pending.name;
+  if (name.length < 2) throw bad('BAD_NAME', 'Please enter your full name.');
+  const phone = cleanText(b.phone, 14);
+  if (!validPhone(phone)) throw bad('BAD_PHONE', 'Enter a valid 10-digit mobile number. Mobile number is mandatory.');
+
+  const existingPhone = await c.env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(phone).first();
+  if (existingPhone) throw new HttpError(409, 'PHONE_EXISTS', 'This mobile number is already registered. Log in with that number.');
+  const existingGoogle = await c.env.DB.prepare('SELECT id FROM users WHERE google_sub = ?').bind(pending.google_sub).first();
+  if (existingGoogle) throw new HttpError(409, 'GOOGLE_EXISTS', 'This Google account is already registered. Tap Google login again.');
+  const existingEmail = await c.env.DB.prepare('SELECT id FROM users WHERE email = ? COLLATE NOCASE').bind(pending.email).first();
+  if (existingEmail) throw new HttpError(409, 'EMAIL_EXISTS', 'This Google email is already linked to an account. Log in with your mobile number.');
+
+  const stateCode = 'AP';
+  const rules = await readRules(c.env, stateCode);
+  const dob = role === 'customer' ? parseDob(b, rules.minAge) : null;
+  const shopFields = role === 'shop' ? parseShopFields(b) : null;
+
+  const userId = `u-${crypto.randomUUID()}`;
+  const salt = randomSalt();
+  const hash = await hashPassword(randomToken(24), salt);
+  const now = Date.now();
+  const shopId = shopFields ? `shop-${crypto.randomUUID()}` : null;
+  const statements: D1PreparedStatement[] = [
+    c.env.DB.prepare(
+      `INSERT INTO users (id, name, phone, role, dob, state_code, password_salt, password_hash,
+         google_sub, email, picture, terms_accepted_at, age_confirmed, blocked, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)`,
+    ).bind(userId, name, phone, role, dob, stateCode, salt, hash, pending.google_sub, pending.email, pending.picture ?? null, now, now),
+  ];
+
+  if (shopFields && shopId) {
+    const color = SHOP_COLORS[Math.floor(Math.random() * SHOP_COLORS.length)];
+    statements.push(
+      c.env.DB.prepare(
+        `INSERT INTO shops (id, owner_id, name, area, address, licence_no, phone, photo_url, licence_photo_url,
+           state_code, lat, lng, is_open, status, rating, prep_mins, color, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'APPROVED', 4.5, 12, ?, ?)`,
+      ).bind(shopId, userId, shopFields.shopName, shopFields.area, shopFields.address, shopFields.licenceNo, phone, shopFields.photoUrl, shopFields.licencePhotoUrl, stateCode, shopFields.lat, shopFields.lng, color, now),
+    );
+  }
+  statements.push(c.env.DB.prepare('DELETE FROM oauth_pending WHERE token_hash = ?').bind(pending.tokenHash));
+
+  try {
+    await c.env.DB.batch(statements);
+  } catch (error) {
+    const text = String(error);
+    if (/UNIQUE|constraint/i.test(text)) throw new HttpError(409, 'PHONE_EXISTS', 'This mobile number is already registered. Please log in.');
+    throw error;
+  }
+
+  await setSession(c, userId);
+  const row = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(userId).first<UserRow>();
+  return c.json({ user: await fullUser(c.env, row!) });
+});
+
+app.post('/api/auth/accept-terms', requireAuth, async (c) => {
+  const b = await body(c);
+  requireTerms(b);
+  const user = c.get('user');
+  const now = Date.now();
+  await c.env.DB.prepare(
+    'UPDATE users SET terms_accepted_at = COALESCE(terms_accepted_at, ?), age_confirmed = 1 WHERE id = ?',
+  ).bind(now, user.id).run();
+  const row = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<UserRow>();
+  return c.json({ user: await fullUser(c.env, row!) });
+});
+
 app.post('/api/auth/register', async (c) => {
   const b = await body(c);
   const name = cleanText(b.name, 60);
@@ -169,71 +376,51 @@ app.post('/api/auth/register', async (c) => {
   const stateCode = 'AP';
 
   if (name.length < 2) throw bad('BAD_NAME', 'Please enter your full name.');
-  if (!validPhone(phone)) throw bad('BAD_PHONE', 'Enter a valid 10-digit mobile number.');
+  if (!validPhone(phone)) throw bad('BAD_PHONE', 'Enter a valid 10-digit mobile number. Mobile number is mandatory.');
   if (password.length < 6) throw bad('BAD_PASSWORD', 'Password must be at least 6 characters.');
   if (!['customer', 'shop', 'rider'].includes(role)) throw bad('BAD_ROLE', 'Choose a valid account type.');
+  requireTerms(b);
+  if ((role === 'customer' || role === 'shop') && googleClientId(c.env)) {
+    throw new HttpError(403, 'USE_GOOGLE', 'New customer and shop accounts must sign up with Google.');
+  }
 
   const existing = await c.env.DB.prepare('SELECT id FROM users WHERE phone = ?').bind(phone).first();
   if (existing) throw new HttpError(409, 'PHONE_EXISTS', 'This phone number is already registered. Please log in.');
 
   const rules = await readRules(c.env, stateCode);
-  let dob: string | null = null;
-  let shopId: string | null = null;
-  let lat: number | null = null;
-  let lng: number | null = null;
-  let shopName: string | null = null;
-
-  if (role === 'customer') {
-    dob = cleanText(b.dob, 10);
-    if (!validDay(dob)) throw bad('BAD_DOB', 'Enter your date of birth.');
-    const age = ageOnDay(dob, istNow().day);
-    if (age < rules.minAge) {
-      throw new HttpError(403, 'AGE_NOT_ELIGIBLE', `You must be at least ${rules.minAge} years old to use this app.`);
-    }
-  } else if (role === 'shop') {
-    shopName = cleanText(b.shopName, 80);
-    const licenceNo = cleanText(b.licenceNo, 40);
-    const area = cleanText(b.area, 60) || 'Hyderabad';
-    const address = cleanText(b.address, 180) || `${area}, Hyderabad`;
-    if (shopName.length < 3) throw bad('BAD_SHOP_NAME', 'Enter the wine shop name.');
-    if (licenceNo.length < 4) throw bad('BAD_LICENCE', 'Enter the excise licence number.');
-    const jitter = () => (Math.random() - 0.5) * 0.02;
-    lat = validCoord(b.lat, b.lng) && Number(b.lat) !== 0 ? Number(b.lat) : DEFAULT_CENTER.lat + jitter();
-    lng = validCoord(b.lat, b.lng) && Number(b.lng) !== 0 ? Number(b.lng) : DEFAULT_CENTER.lng + jitter();
-    shopId = `shop-${crypto.randomUUID()}`;
-    (b as any).__shop = { shopName, licenceNo, area, address };
-  } else {
-    if (cleanText(b.vehicleNo, 24).length < 4) throw bad('BAD_VEHICLE', 'Enter the vehicle number.');
-    if (cleanText(b.dlNo, 40).length < 4) throw bad('BAD_DL', 'Enter the driving licence number.');
-  }
+  const dob = role === 'customer' ? parseDob(b, rules.minAge) : null;
+  const shopFields = role === 'shop' ? parseShopFields(b) : null;
+  const riderFields = role === 'rider' ? parseRiderFields(b) : null;
 
   const userId = `u-${crypto.randomUUID()}`;
   const salt = randomSalt();
   const hash = await hashPassword(password, salt);
   const now = Date.now();
+  const shopId = shopFields ? `shop-${crypto.randomUUID()}` : null;
   const statements: D1PreparedStatement[] = [
     c.env.DB.prepare(
-      `INSERT INTO users (id, name, phone, role, dob, state_code, password_salt, password_hash, blocked, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)`,
-    ).bind(userId, name, phone, role, dob, stateCode, salt, hash, now),
+      `INSERT INTO users (id, name, phone, role, dob, state_code, password_salt, password_hash,
+         terms_accepted_at, age_confirmed, blocked, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)`,
+    ).bind(userId, name, phone, role, dob, stateCode, salt, hash, now, now),
   ];
 
-  if (role === 'shop') {
-    const s = (b as any).__shop;
+  if (shopFields && shopId) {
     const color = SHOP_COLORS[Math.floor(Math.random() * SHOP_COLORS.length)];
     statements.push(
       c.env.DB.prepare(
-        `INSERT INTO shops (id, owner_id, name, area, address, licence_no, phone, state_code, lat, lng, is_open, status, rating, prep_mins, color, created_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'APPROVED', 4.5, 12, ?, ?)`,
-      ).bind(shopId, userId, s.shopName, s.area, s.address, s.licenceNo, phone, stateCode, lat, lng, color, now),
+        `INSERT INTO shops (id, owner_id, name, area, address, licence_no, phone, photo_url, licence_photo_url,
+           state_code, lat, lng, is_open, status, rating, prep_mins, color, created_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 0, 'APPROVED', 4.5, 12, ?, ?)`,
+      ).bind(shopId, userId, shopFields.shopName, shopFields.area, shopFields.address, shopFields.licenceNo, phone, shopFields.photoUrl, shopFields.licencePhotoUrl, stateCode, shopFields.lat, shopFields.lng, color, now),
     );
   }
-  if (role === 'rider') {
+  if (riderFields) {
     statements.push(
       c.env.DB.prepare(
-        `INSERT INTO riders (user_id, vehicle_no, dl_no, is_online, status, created_at)
-         VALUES (?, ?, ?, 0, 'APPROVED', ?)`,
-      ).bind(userId, cleanText(b.vehicleNo, 24).toUpperCase(), cleanText(b.dlNo, 40).toUpperCase(), now),
+        `INSERT INTO riders (user_id, vehicle_no, dl_no, vehicle_type, photo_url, is_online, status, created_at)
+         VALUES (?, ?, ?, ?, ?, 0, 'APPROVED', ?)`,
+      ).bind(userId, riderFields.vehicleNo, riderFields.dlNo, riderFields.vehicleType, riderFields.photoUrl, now),
     );
   }
 
@@ -278,6 +465,28 @@ app.post('/api/auth/logout', async (c) => {
 
 app.get('/api/auth/me', requireAuth, async (c) => {
   return c.json({ user: await fullUser(c.env, c.get('user')) });
+});
+
+app.post('/api/uploads/sign', async (c) => {
+  const config = cloudinaryConfig(c.env);
+  if (!config) {
+    throw new HttpError(503, 'UPLOADS_NOT_CONFIGURED', 'Photo upload is not set up yet. Add Cloudinary keys to enable uploads.');
+  }
+  const b = await body(c);
+  const kind = cleanText(b.kind, 12);
+  if (!UPLOAD_KINDS.includes(kind)) throw bad('BAD_UPLOAD_KIND', 'Unknown photo type.');
+
+  const signedIn = Boolean(await sessionUser(c.env, c));
+  const isSignup = b.signup === true;
+  const hasPending = !signedIn && !isSignup && Boolean(await oauthPending(c.env, cleanText(b.pendingToken,200)));
+  if (!signedIn && !isSignup && !hasPending) {
+    throw new HttpError(401, 'UNAUTHORIZED', 'Log in or start sign-up before uploading photos.');
+  }
+
+  const folder = `bottleroute/${kind}`;
+  const timestamp = Math.floor(Date.now() / 1000);
+  const signed = await signCloudinaryUpload(config, folder, timestamp);
+  return c.json(signed);
 });
 
 /* ------------------------------------------------------------------ */
@@ -331,6 +540,8 @@ app.get('/api/home', requireAuth, async (c) => {
       area: row.area,
       address: row.address,
       phone: row.phone ?? undefined,
+      photoUrl: row.photo_url ?? null,
+      licencePhotoUrl: row.licence_photo_url ?? null,
       rating: Number(row.rating),
       prepMins: Number(row.prep_mins),
       isOpen: Boolean(row.is_open),
@@ -582,6 +793,7 @@ app.get('/api/shop/overview', requireAuth, async (c) => {
   if (!shop) return c.json(empty);
   const shopInfo = {
     id: shop.id, name: shop.name, area: shop.area, address: shop.address, licenceNo: shop.licence_no,
+    phone: shop.phone ?? null, photoUrl: shop.photo_url ?? null, licencePhotoUrl: shop.licence_photo_url ?? null,
     isOpen: Boolean(shop.is_open), status: shop.status, lat: Number(shop.lat), lng: Number(shop.lng),
     rating: Number(shop.rating), prepMins: Number(shop.prep_mins),
   };
@@ -634,6 +846,28 @@ app.get('/api/shop/overview', requireAuth, async (c) => {
     serverNow: Date.now(),
   };
   return c.json(data);
+});
+
+app.patch('/api/shop/profile', requireAuth, async (c) => {
+  needRole(c, ['shop']);
+  const shop = await ownedShop(c);
+  if (!shop) throw new HttpError(404, 'NO_SHOP', 'No shop is linked to this account.');
+  const b = await body(c);
+  const name = b.name === undefined ? shop.name : cleanText(b.name, 80);
+  const address = b.address === undefined ? shop.address : cleanText(b.address, 180);
+  const area = b.area === undefined ? shop.area : cleanText(b.area, 60);
+  const lat = b.lat === undefined ? Number(shop.lat) : Number(b.lat);
+  const lng = b.lng === undefined ? Number(shop.lng) : Number(b.lng);
+  const photoUrl = b.photoUrl === undefined ? shop.photo_url : (b.photoUrl === null ? null : requirePhoto(b.photoUrl, 'BAD_SHOP_PHOTO', 'Upload a valid shop photo.'));
+  const licencePhotoUrl = b.licencePhotoUrl === undefined ? shop.licence_photo_url : (b.licencePhotoUrl === null ? null : requirePhoto(b.licencePhotoUrl, 'BAD_LICENCE_PHOTO', 'Upload a valid licence photo.'));
+  if (name.length < 3) throw bad('BAD_SHOP_NAME', 'Enter the wine shop name.');
+  if (address.length < 6) throw bad('BAD_ADDRESS', 'Enter the full shop address.');
+  if (area.length < 2) throw bad('BAD_AREA', 'Enter the shop area.');
+  if (!validCoord(lat, lng)) throw bad('BAD_LOCATION', 'Shop location is not valid.');
+  await c.env.DB.prepare(
+    'UPDATE shops SET name = ?, address = ?, area = ?, lat = ?, lng = ?, photo_url = ?, licence_photo_url = ? WHERE id = ?',
+  ).bind(name, address, area, lat, lng, photoUrl ?? null, licencePhotoUrl ?? null, shop.id).run();
+  return c.json({ ok: true });
 });
 
 app.patch('/api/shop/settings', requireAuth, async (c) => {
@@ -778,6 +1012,7 @@ app.get('/api/rider/overview', requireAuth, async (c) => {
   if (!riderRow) return c.json(empty);
   const riderInfo = {
     id: riderRow.user_id, name: riderRow.name, phone: riderRow.phone, vehicleNo: riderRow.vehicle_no,
+    vehicleType: riderRow.vehicle_type ?? null, photoUrl: riderRow.photo_url ?? null,
     isOnline: Boolean(riderRow.is_online), status: riderRow.status as 'PENDING' | 'APPROVED' | 'BLOCKED',
     lat: riderRow.lat === null ? null : Number(riderRow.lat),
     lng: riderRow.lng === null ? null : Number(riderRow.lng),

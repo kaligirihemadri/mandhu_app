@@ -2,13 +2,16 @@ import { useEffect, type ReactNode } from 'react';
 import { Navigate, Route, Routes, useLocation } from 'react-router-dom';
 import { WifiOff } from 'lucide-react';
 import type { Role } from '../shared/types';
-import { ROLE_HOME } from '../shared/types';
+import { LOGIN_PATH, ROLE_HOME } from '../shared/types';
 import { useAuth } from './lib/auth';
 import { useOnline } from './lib/hooks';
+import { roleForPath, setAppManifest } from './lib/pwa';
 import { AgeGate } from './components/AgeGate';
+import { AgreementGate } from './components/AgreementGate';
 import { CartSheet } from './components/CartSheet';
 import { FullScreenLoader } from './components/AppShell';
 import { LoginPage } from './pages/LoginPage';
+import { AppsPage } from './pages/AppsPage';
 import { HomePage } from './pages/Home';
 import { StorePage } from './pages/Store';
 import { SearchPage } from './pages/Search';
@@ -23,7 +26,10 @@ function Protected({ roles, children }: { roles?: Role[]; children: ReactNode })
   const { user, loading } = useAuth();
   const location = useLocation();
   if (loading) return <FullScreenLoader />;
-  if (!user) return <Navigate to="/login" replace state={{ from: location.pathname + location.search }} />;
+  if (!user) {
+    const target = roles && roles.length === 1 ? LOGIN_PATH[roles[0]] : '/customer';
+    return <Navigate to={target} replace state={{ from: location.pathname + location.search }} />;
+  }
   if (roles && !roles.includes(user.role)) return <Navigate to={ROLE_HOME[user.role]} replace />;
   return <>{children}</>;
 }
@@ -48,15 +54,34 @@ function ScrollToTop() {
   return null;
 }
 
+/** Customer, shop and driver each get their own installable app manifest and icon. */
+function AppManifestSync() {
+  const { pathname } = useLocation();
+  const { user } = useAuth();
+  useEffect(() => {
+    setAppManifest(roleForPath(pathname, user?.role));
+  }, [pathname, user?.role]);
+  return null;
+}
+
 export default function App() {
   return (
     <>
       <ScrollToTop />
+      <AppManifestSync />
       <AgeGate />
+      <AgreementGate />
       <OfflineBanner />
       <Routes>
-        <Route path="/login" element={<LoginPage mode="login" />} />
-        <Route path="/register" element={<LoginPage mode="register" />} />
+        <Route path="/customer" element={<LoginPage mode="login" appRole="customer" />} />
+        <Route path="/customer/register" element={<LoginPage mode="register" appRole="customer" />} />
+        <Route path="/shop/login" element={<LoginPage mode="login" appRole="shop" />} />
+        <Route path="/shop/register" element={<LoginPage mode="register" appRole="shop" />} />
+        <Route path="/rider/login" element={<LoginPage mode="login" appRole="rider" />} />
+        <Route path="/rider/register" element={<LoginPage mode="register" appRole="rider" />} />
+        <Route path="/login" element={<Navigate to="/customer" replace />} />
+        <Route path="/register" element={<Navigate to="/customer/register" replace />} />
+        <Route path="/apps" element={<AppsPage />} />
 
         <Route path="/" element={<Protected roles={['customer']}><HomePage /></Protected>} />
         <Route path="/store/:id" element={<Protected roles={['customer']}><StorePage /></Protected>} />

@@ -1,6 +1,12 @@
 /* BottleRoute service worker: app shell cache. API data is always network-only. */
-const CACHE = 'bottleroute-shell-v1';
-const SHELL = ['/', '/index.html', '/manifest.webmanifest', '/icons/icon-192.png', '/icons/icon-512.png'];
+const CACHE = 'bottleroute-shell-v2';
+const SHELL = [
+  '/', '/index.html', '/manifest.webmanifest',
+  '/manifest-customer.webmanifest', '/manifest-shop.webmanifest', '/manifest-driver.webmanifest',
+  '/icons/icon-192.png', '/icons/icon-512.png',
+  '/icons/shop-192.png', '/icons/shop-512.png',
+  '/icons/rider-192.png', '/icons/rider-512.png',
+];
 
 self.addEventListener('install', (event) => {
   event.waitUntil(

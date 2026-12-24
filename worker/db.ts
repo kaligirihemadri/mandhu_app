@@ -9,6 +9,8 @@ const SCHEMA = [
     role TEXT NOT NULL DEFAULT 'customer' CHECK(role IN ('customer','shop','rider','admin')),
     dob TEXT, state_code TEXT NOT NULL DEFAULT 'AP',
     password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
+    google_sub TEXT, email TEXT, picture TEXT,
+    terms_accepted_at INTEGER, age_confirmed INTEGER NOT NULL DEFAULT 0,
     blocked INTEGER NOT NULL DEFAULT 0, created_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS sessions (
@@ -26,7 +28,7 @@ const SCHEMA = [
   )`,
   `CREATE TABLE IF NOT EXISTS shops (
     id TEXT PRIMARY KEY, owner_id TEXT NOT NULL REFERENCES users(id), name TEXT NOT NULL,
-    area TEXT NOT NULL, address TEXT NOT NULL, licence_no TEXT NOT NULL, phone TEXT,
+    area TEXT NOT NULL, address TEXT NOT NULL, licence_no TEXT NOT NULL,     phone TEXT, photo_url TEXT, licence_photo_url TEXT,
     state_code TEXT NOT NULL DEFAULT 'AP', lat REAL NOT NULL, lng REAL NOT NULL,
     is_open INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'PENDING'
       CHECK(status IN ('PENDING','APPROVED','BLOCKED')),
@@ -35,9 +37,14 @@ const SCHEMA = [
   )`,
   `CREATE TABLE IF NOT EXISTS riders (
     user_id TEXT PRIMARY KEY REFERENCES users(id), vehicle_no TEXT NOT NULL, dl_no TEXT NOT NULL,
+    vehicle_type TEXT, photo_url TEXT,
     is_online INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'PENDING'
       CHECK(status IN ('PENDING','APPROVED','BLOCKED')),
     lat REAL, lng REAL, last_seen INTEGER, created_at INTEGER NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS oauth_pending (
+    token_hash TEXT PRIMARY KEY, google_sub TEXT NOT NULL, email TEXT NOT NULL,
+    name TEXT NOT NULL, picture TEXT, expires_at INTEGER NOT NULL, created_at INTEGER NOT NULL
   )`,
   `CREATE TABLE IF NOT EXISTS brands (
     id TEXT PRIMARY KEY, name TEXT NOT NULL UNIQUE COLLATE NOCASE, category TEXT NOT NULL,
@@ -108,6 +115,18 @@ const SCHEMA = [
      UPDATE ledger SET shop_share = 0, rider_share = 0, platform_share = 0, cash_collected = 0
        WHERE order_id = NEW.id;
    END`,
+];
+
+export const MIGRATIONS = [
+  `ALTER TABLE users ADD COLUMN google_sub TEXT`,
+  `ALTER TABLE users ADD COLUMN email TEXT`,
+  `ALTER TABLE users ADD COLUMN picture TEXT`,
+  `ALTER TABLE users ADD COLUMN terms_accepted_at INTEGER`,
+  `ALTER TABLE users ADD COLUMN age_confirmed INTEGER NOT NULL DEFAULT 0`,
+  `ALTER TABLE shops ADD COLUMN photo_url TEXT`,
+  `ALTER TABLE shops ADD COLUMN licence_photo_url TEXT`,
+  `ALTER TABLE riders ADD COLUMN vehicle_type TEXT`,
+  `ALTER TABLE riders ADD COLUMN photo_url TEXT`,
 ];
 
 export const SHOP_COLORS = ['#5B2A86', '#0F766E', '#B45309', '#9F1239', '#1D4ED8', '#7C3AED'];
@@ -244,6 +263,15 @@ export function ensureDb(env: Env): Promise<void> {
 
 async function init(env: Env) {
   await env.DB.batch(SCHEMA.map((sql) => env.DB.prepare(sql)));
+  for (const sql of MIGRATIONS) {
+    try {
+      await env.DB.prepare(sql).run();
+    } catch (error) {
+      const text = String(error);
+      if (!/duplicate column name|already exists/i.test(text)) throw error;
+    }
+  }
+  await env.DB.prepare('CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL').run();
   const row = await env.DB.prepare('SELECT COUNT(*) AS n FROM users').first<{ n: number }>();
   if ((row?.n ?? 0) > 0) return;
   await seed(env);

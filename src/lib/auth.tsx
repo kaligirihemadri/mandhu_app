@@ -1,5 +1,5 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { AuthResponse, Role, User } from '../../shared/types';
+import type { AuthResponse, GoogleStartResponse, Role, User } from '../../shared/types';
 import { api } from './api';
 
 export interface RegisterPayload {
@@ -7,13 +7,38 @@ export interface RegisterPayload {
   phone: string;
   password: string;
   role: Role;
+  acceptedTerms: boolean;
+  ageConfirmed: boolean;
   dob?: string;
   shopName?: string;
   licenceNo?: string;
   area?: string;
   address?: string;
+  lat?: number;
+  lng?: number;
+  photoUrl?: string;
+  licencePhotoUrl?: string;
+  vehicleType?: string;
   vehicleNo?: string;
   dlNo?: string;
+}
+
+export interface GoogleCompletePayload {
+  pendingToken: string;
+  role: 'customer' | 'shop';
+  name: string;
+  phone: string;
+  acceptedTerms: boolean;
+  ageConfirmed: boolean;
+  dob?: string;
+  shopName?: string;
+  licenceNo?: string;
+  area?: string;
+  address?: string;
+  lat?: number;
+  lng?: number;
+  photoUrl?: string;
+  licencePhotoUrl?: string;
 }
 
 interface AuthState {
@@ -21,6 +46,9 @@ interface AuthState {
   loading: boolean;
   login: (phone: string, password: string) => Promise<User>;
   register: (payload: RegisterPayload) => Promise<User>;
+  startGoogle: (credential: string) => Promise<GoogleStartResponse>;
+  completeGoogle: (payload: GoogleCompletePayload) => Promise<User>;
+  acceptTerms: () => Promise<User>;
   logout: () => Promise<void>;
   refresh: () => Promise<User | null>;
 }
@@ -63,6 +91,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
+  const startGoogle = useCallback(async (credential: string) => {
+    const res = await api<GoogleStartResponse>('/api/auth/google', { method: 'POST', body: { credential } });
+    if (res.user) setUser(res.user);
+    return res;
+  }, []);
+
+  const completeGoogle = useCallback(async (payload: GoogleCompletePayload) => {
+    const res = await api<AuthResponse>('/api/auth/google/complete', { method: 'POST', body: payload });
+    setUser(res.user);
+    return res.user;
+  }, []);
+
+  const acceptTerms = useCallback(async () => {
+    const res = await api<AuthResponse>('/api/auth/accept-terms', { method: 'POST', body: { acceptedTerms: true, ageConfirmed: true } });
+    setUser(res.user);
+    return res.user;
+  }, []);
+
   const logout = useCallback(async () => {
     try {
       await api('/api/auth/logout', { method: 'POST', body: {} });
@@ -70,7 +116,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     setUser(null);
   }, []);
 
-  const value = useMemo<AuthState>(() => ({ user, loading, login, register, logout, refresh }), [user, loading, login, register, logout, refresh]);
+  const value = useMemo<AuthState>(
+    () => ({ user, loading, login, register, startGoogle, completeGoogle, acceptTerms, logout, refresh }),
+    [user, loading, login, register, startGoogle, completeGoogle, acceptTerms, logout, refresh],
+  );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }
 
