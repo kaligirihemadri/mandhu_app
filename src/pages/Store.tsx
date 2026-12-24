@@ -144,7 +144,7 @@ export function StorePage() {
 
           {!shop.isOpen && (
             <div className="mb-4 flex items-start gap-2.5 rounded-2xl border border-warn/20 bg-warn-soft px-4 py-3 text-sm font-semibold leading-relaxed text-warn">
-              <TriangleAlert size={17} className="mt-0.5 shrink-0" /> This shop is closed right now. You can browse the menu, but ordering opens when the shop goes online.
+              <TriangleAlert size={17} className="mt-0.5 shrink-0" /> This shop is closed now. You can browse, but you cannot order yet.
             </div>
           )}
           {shop.isOpen && paused && (
@@ -177,7 +177,7 @@ export function StorePage() {
           )}
 
           <p className="mt-6 text-center text-[11px] leading-relaxed text-muted lg:hidden">
-            Prices include MRP. Delivery ₹40 + platform fee ₹10 at checkout. 21+ only, ID at door.
+            Delivery ₹40 + platform fee ₹10. 21+ only. ID check at the door.
           </p>
         </div>
 
@@ -196,7 +196,7 @@ export function StorePage() {
             />
           </div>
           <div className="mt-3 rounded-2xl border border-line bg-white/70 px-4 py-3 text-[11px] leading-relaxed text-muted">
-            <strong className="text-ink">Delivery from {shop.name}.</strong> Item total is calculated by the server at checkout. Stock is checked again when you place the order.
+            <strong className="text-ink">Delivery from {shop.name}.</strong> Prices and stock are checked again when you place the order.
           </div>
         </aside>
       </div>

@@ -22,7 +22,7 @@ export function AppsPage() {
           <span className="badge bg-brand-soft text-brand"><Download size={13} /> Separate apps for each role</span>
           <h1 className="mt-3 font-display text-[32px] font-extrabold leading-tight sm:text-[42px]">Get the BottleRoute apps</h1>
           <p className="mx-auto mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-[15px]">
-            Like Rapido, each role has its own app, icon and entry link. Customer app for ordering, Shop Partner app for wine shops, and Driver app for delivery partners. No Play Store or App Store needed.
+            Each role has its own app, icon and link. Customer app for ordering, shop app for wine shops, and driver app for delivery. No Play Store or App Store needed.
           </p>
         </div>
 
@@ -43,23 +43,23 @@ export function AppsPage() {
                 <ul className="mt-3 space-y-1.5 text-xs leading-relaxed text-ink/75">
                   {role === 'customer' && (
                     <>
-                      <li>• Google login + mandatory mobile number</li>
-                      <li>• 21+ and rules acceptance</li>
-                      <li>• Live rider tracking and delivery code</li>
+                      <li>• Log in with Google and your mobile number</li>
+                      <li>• 21+ and rules check</li>
+                      <li>• Track your rider and get a delivery code</li>
                     </>
                   )}
                   {role === 'shop' && (
                     <>
-                      <li>• Google login + mandatory mobile number</li>
-                      <li>• Shop address, live location, licence number and photos</li>
+                      <li>• Log in with Google and your mobile number</li>
+                      <li>• Shop address, location, licence and photos</li>
                       <li>• Stock, orders and earnings</li>
                     </>
                   )}
                   {role === 'rider' && (
                     <>
-                      <li>• Rapido-style driver sign-up</li>
+                      <li>• Sign up with your vehicle and licence</li>
                       <li>• Vehicle, driving licence and photo</li>
-                      <li>• Go online, claim jobs, track earnings</li>
+                      <li>• Go online, take jobs and track earnings</li>
                     </>
                   )}
                 </ul>
@@ -95,11 +95,11 @@ export function AppsPage() {
           </div>
           <p className="mt-4 flex items-start gap-2 text-xs leading-relaxed text-muted">
             <Share size={14} className="mt-0.5 shrink-0 text-brand" />
-            These are installable web apps (PWAs). They open full screen with their own icon. The three apps share one account system, so a customer, shop or driver uses only their own app link.
+            These are installable web apps. They open full screen with their own icon. Each role uses its own app link.
           </p>
         </div>
 
-        <p className="mt-6 text-center text-[11px] leading-relaxed text-muted">21+ only · valid ID at the door · never drink and drive · demo project</p>
+        <p className="mt-6 text-center text-[11px] leading-relaxed text-muted">Demo app. 21+ only. Show ID at the door. Never drink and drive.</p>
       </main>
     </div>
   );

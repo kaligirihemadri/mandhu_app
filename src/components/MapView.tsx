@@ -74,12 +74,12 @@ export function MapView({ shop, drop, rider, className = '' }: MapViewProps) {
       }).addTo(layers);
     }
 
-    L.marker(shopPoint, { icon: markerIcon('🏪'), title: shop.name ?? 'Shop' }).addTo(layers).bindTooltip(shop.name ?? 'Wine shop', { direction: 'top', offset: [0, -18] });
+    L.marker(shopPoint, { icon: markerIcon('S'), title: shop.name ?? 'Shop' }).addTo(layers).bindTooltip(shop.name ?? 'Wine shop', { direction: 'top', offset: [0, -18] });
     if (dropPoint) {
-      L.marker(dropPoint, { icon: markerIcon('🏠'), title: drop?.label ?? 'Delivery address' }).addTo(layers).bindTooltip('Drop', { direction: 'top', offset: [0, -18] });
+      L.marker(dropPoint, { icon: markerIcon('D'), title: drop?.label ?? 'Delivery address' }).addTo(layers).bindTooltip('Delivery address', { direction: 'top', offset: [0, -18] });
     }
     if (riderPoint) {
-      L.marker(riderPoint, { icon: markerIcon('🛵', true), title: rider?.label ?? 'Rider', zIndexOffset: 1000 }).addTo(layers).bindTooltip(rider?.label ?? 'Rider', { direction: 'top', offset: [0, -22] });
+      L.marker(riderPoint, { icon: markerIcon('R', true), title: rider?.label ?? 'Rider', zIndexOffset: 1000 }).addTo(layers).bindTooltip(rider?.label ?? 'Rider', { direction: 'top', offset: [0, -22] });
     }
 
     const fitKey = `${shop.lat},${shop.lng}|${drop?.lat ?? ''},${drop?.lng ?? ''}|${Boolean(rider)}`;

@@ -31,7 +31,7 @@ export function AgeGate() {
               Drinks at your door.<br /><span className="text-[#ffb18f]">In minutes.</span>
             </h1>
             <p className="mt-5 max-w-md text-base leading-relaxed text-white/75">
-              Choose a nearby wine shop, add a bottle, pay at the door and follow your rider live on the map.
+              Pick a nearby wine shop, add a bottle, pay at the door and track your rider.
             </p>
             <div className="mt-8 flex items-end gap-3">
               {(['whisky', 'wine', 'beer', 'gin'] as const).map((c, i) => (
@@ -73,9 +73,9 @@ export function AgeGate() {
             ) : (
               <>
                 <span className="badge mt-6 bg-danger-soft text-danger lg:mt-0">Access blocked</span>
-                <h2 className="mt-3 font-display text-3xl font-extrabold leading-tight">Sorry, you must be 21+</h2>
+                <h2 className="mt-3 font-display text-3xl font-extrabold leading-tight">You must be 21 or older</h2>
                 <p className="mt-2 text-sm leading-relaxed text-muted">
-                  This app is only for adults of legal drinking age. Please close this page. You can come back when you are 21 or older.
+                  This app is only for adults. Please close this page. You can come back when you are 21 or older.
                 </p>
                 <button onClick={() => setDeclined(false)} className="btn-secondary mt-6 w-full">
                   <ArrowLeft size={17} /> I made a mistake

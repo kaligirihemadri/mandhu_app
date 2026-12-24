@@ -31,7 +31,7 @@ function CodeCard({ order }: { order: Order }) {
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand text-white"><KeyRound size={17} /></span>
           <div>
             <p className="text-sm font-extrabold leading-tight">Your delivery code</p>
-            <p className="text-[11px] text-muted">Customer only · never share early</p>
+            <p className="text-[11px] text-muted">Share only at delivery</p>
           </div>
         </div>
         <span className="badge bg-white text-brand">4 digits</span>
@@ -51,7 +51,7 @@ function CodeCard({ order }: { order: Order }) {
           </div>
         )}
         <p className="mt-3 text-center text-[11px] leading-relaxed text-muted">
-          Share these digits only after the rider checks your ID and collects payment. Do not tell the code on a call.
+          Share the code only after the rider checks your ID and you pay. Never share it on a call.
         </p>
       </div>
     </div>
@@ -180,7 +180,7 @@ export function TrackPage() {
 
   const cancelOrder = async () => {
     if (!order) return;
-    if (!window.confirm('Cancel this order? The shop has not accepted it yet, so stock will be released.')) return;
+    if (!window.confirm('Cancel this order? The shop has not accepted it yet.')) return;
     setCancelBusy(true);
     try {
       await api(`/api/orders/${order.id}/cancel`, { method: 'POST', body: { reason: 'Cancelled by customer' } });
@@ -205,7 +205,7 @@ export function TrackPage() {
       await api(`/api/orders/${order.id}/report`, { method: 'POST', body: { category: reportCategory, note: reportNote.trim() } });
       setReportOpen(false);
       setReportNote('');
-      show('Problem reported. Our support team will review it.', 'success');
+      show('Problem reported. We will check it.', 'success');
     } catch (e: any) {
       show(e?.message ?? 'Could not send the report.', 'error');
     } finally {
@@ -265,7 +265,7 @@ export function TrackPage() {
       : order.status === 'PACKED'
         ? 'Finding rider'
         : `~${order.etaMins ?? '—'} min`;
-  const etaCaption = order.status === 'ARRIVED' ? 'Keep ID, payment and code ready'
+  const etaCaption = order.status === 'ARRIVED' ? 'Keep ID and payment ready'
     : order.status === 'PICKED_UP' || order.status === 'RIDER_ASSIGNED' ? 'Estimated arrival'
       : order.status === 'PACKED' ? 'Rider will be assigned soon'
         : 'Estimated total time';
@@ -288,8 +288,8 @@ export function TrackPage() {
               </p>
               <p className="mt-1.5 text-xs font-semibold text-muted">
                 {order.status === 'REJECTED' || order.status === 'CANCELLED' || order.status === 'RETURNED'
-                  ? 'Your bottles were released back to shop stock. No money is collected.'
-                  : 'The bottle stays with the rider and returns to the shop. No money is collected.'}
+                  ? 'Your bottles went back to the shop. No money was taken.'
+                  : 'The bottle goes back to the shop with the rider. No money was taken.'}
               </p>
               <div className="mt-5 flex flex-wrap justify-center gap-2.5">
                 <Link to={`/store/${order.shopId}`} className="btn-primary px-5 text-sm">Order again</Link>
@@ -310,7 +310,7 @@ export function TrackPage() {
               <div className="relative p-5 text-center text-white lg:p-8" style={{ background: 'linear-gradient(130deg, #14532d 0%, #15803d 55%, #22a35a 100%)' }}>
                 <span className="absolute -right-10 -top-10 h-36 w-36 rounded-full bg-white/10 blur-2xl" />
                 <span className="mx-auto flex h-16 w-16 items-center justify-center rounded-3xl bg-white/15 backdrop-blur"><CheckCircle2 size={34} /></span>
-                <h2 className="mt-3 font-display text-[30px] font-extrabold leading-tight">Delivered. Enjoy responsibly!</h2>
+                <h2 className="mt-3 font-display text-[30px] font-extrabold leading-tight">Delivered!</h2>
                 <p className="mx-auto mt-1.5 max-w-md text-sm leading-relaxed text-white/80">
                   Your order from {order.shopName} reached {order.dropText}. Paid {money(order.total)} by {order.payMethod === 'CASH' ? 'cash' : 'UPI'}.
                 </p>
@@ -364,9 +364,9 @@ export function TrackPage() {
               <div className="card overflow-hidden p-2 lg:p-3">
                 <div className="flex items-center justify-between gap-2 px-2 pb-2 pt-1">
                   <div>
-                    <p className="text-sm font-extrabold">Live rider location</p>
+                    <p className="text-sm font-extrabold">Rider location</p>
                     <p className="text-[11px] text-muted">
-                      {riderLoc ? `Updated ${timeAgo(order.rider?.lastSeen, now)}` : order.riderId ? 'Waiting for the first location update…' : 'The map starts moving when a rider is assigned.'}
+                      {riderLoc ? `Updated ${timeAgo(order.rider?.lastSeen, now)}` : order.riderId ? 'Waiting for the rider location…' : 'The map starts moving when a rider is assigned.'}
                     </p>
                   </div>
                   {riderLoc ? (
@@ -384,7 +384,7 @@ export function TrackPage() {
                   className="h-[300px] lg:h-[420px]"
                 />
                 <p className="px-2 pb-1 pt-2 text-[11px] leading-relaxed text-muted">
-                  Location comes from the rider's open app. If the rider locks the screen or switches apps, the pin can pause. “Updated” shows the last live point.
+                  Location comes from the rider's app. If the rider's screen is off, the pin may stop. “Updated” shows the last update.
                 </p>
               </div>
 
@@ -400,7 +400,7 @@ export function TrackPage() {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-warn-soft text-warn"><Clock size={19} /></span>
                   <div className="min-w-0 flex-1">
                     <p className="text-sm font-extrabold text-warn">Shop responds in {countdown(Math.max(0, respondLeft))}</p>
-                    <p className="text-[11px] leading-snug text-warn/80">If the shop does not respond in 3 minutes, the order is auto-rejected and stock is released.</p>
+                    <p className="text-[11px] leading-snug text-warn/80">If the shop does not reply in 3 minutes, the order is cancelled and stock goes back.</p>
                   </div>
                   <button onClick={cancelOrder} disabled={cancelBusy || respondLeft <= 0} className="btn-secondary !min-h-10 shrink-0 border-warn/25 px-3 text-xs text-warn">
                     {cancelBusy ? <Spinner className="h-4 w-4" /> : null} Cancel order
@@ -417,7 +417,7 @@ export function TrackPage() {
                   <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-white text-brand"><Bike size={19} /></span>
                   <span className="text-xs leading-relaxed">
                     <strong className="block text-sm text-ink">{order.status === 'PACKED' ? 'Looking for a nearby rider' : 'Rider not assigned yet'}</strong>
-                    The rider appears here as soon as they accept your order.
+                    Rider details appear here once someone accepts your order.
                   </span>
                 </div>
               )}
@@ -431,7 +431,7 @@ export function TrackPage() {
               </div>
 
               <div className="rounded-2xl border border-line bg-white/70 px-4 py-3 text-[11px] leading-relaxed text-muted">
-                <strong className="text-ink">Need help?</strong> Call the rider or shop from this page. For a wrong or missing item after delivery, open the order and tap “Report a problem”. Our support team sees every report.
+                <strong className="text-ink">Need help?</strong> Call the rider or shop from this page. For a missing or wrong item, tap “Report a problem”. We read every report.
               </div>
             </div>
           </div>
@@ -445,9 +445,9 @@ export function TrackPage() {
             <QrCode value={upiLink(order.total, order.id)} size={210} />
           </div>
           <p className="mt-4 font-display text-3xl font-extrabold">{money(order.total)}</p>
-          <p className="mt-1 text-sm text-muted">Bottleroute Demo · UPI at door</p>
+          <p className="mt-1 text-sm text-muted">BottleRoute demo · UPI at the door</p>
           <p className="mt-3 max-w-xs text-xs leading-relaxed text-muted">
-            <strong className="text-ink">Demo only:</strong> this QR uses a fake UPI ID and does not collect real money. In a real app this is a Razorpay or bank UPI QR.
+            <strong className="text-ink">Demo only:</strong> this QR uses a fake UPI ID. No real money is collected.
           </p>
           <button onClick={() => setQrOpen(false)} className="btn-primary mt-5 w-full">Done</button>
         </div>

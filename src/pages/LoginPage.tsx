@@ -29,37 +29,37 @@ const ROLE_CONTENT: Record<AppRole, {
   customer: {
     label: 'Customer app',
     badge: 'Customer · 21+ only',
-    heading: 'Drinks at your door. In minutes.',
-    sub: 'Log in with Google and your mobile number. Pick a nearby wine shop, add a bottle, pay at the door and follow your rider live.',
+    heading: 'Drinks at your door, in minutes.',
+    sub: 'Order from a nearby wine shop, pay at the door and track your rider.',
     bullets: [
-      { icon: UserRound, text: 'Google login + mandatory mobile number' },
-      { icon: MapPin, text: 'Live rider map, ETA and last seen' },
-      { icon: ShieldCheck, text: 'Age 21+, valid ID at the door' },
-      { icon: Smartphone, text: 'Install the Customer app on your phone' },
+      { icon: UserRound, text: 'Log in with Google and your mobile number' },
+      { icon: MapPin, text: 'Track your rider on the map' },
+      { icon: ShieldCheck, text: '21+ only. Show ID at the door' },
+      { icon: Smartphone, text: 'Install the app on your phone' },
     ],
   },
   shop: {
     label: 'Wine shop app',
     badge: 'Wine shop · Partner app',
-    heading: 'Run your wine shop from one screen.',
-    sub: 'Log in with Google. Add your licence number, live shop location, licence photo and real shop photo. Publish stock and accept orders.',
+    heading: 'Manage your shop from your phone.',
+    sub: 'Add your licence, shop address, location and photos. Update stock and accept orders.',
     bullets: [
-      { icon: UserRound, text: 'Google login + mandatory mobile number' },
-      { icon: MapPin, text: 'Shop address and live location access' },
-      { icon: FileText, text: 'Licence number + licence photo + shop photo' },
-      { icon: Store, text: 'Direct login, stock and order queue' },
+      { icon: UserRound, text: 'Log in with Google and your mobile number' },
+      { icon: MapPin, text: 'Shop address and map location' },
+      { icon: FileText, text: 'Licence number and photos' },
+      { icon: Store, text: 'Stock and order queue' },
     ],
   },
   rider: {
     label: 'Driver app',
     badge: 'Delivery partner · Driver app',
-    heading: 'Drive. Deliver. Earn.',
-    sub: 'A separate Rapido-style driver app. Register with your vehicle and driving licence, go online and claim packed orders near you.',
+    heading: 'Deliver orders. Earn money.',
+    sub: 'Sign up with your vehicle and driving licence. Go online and pick up packed orders near you.',
     bullets: [
-      { icon: Bike, text: 'Vehicle type, vehicle number and driving licence' },
-      { icon: MapPin, text: 'Live GPS and open-in-Maps navigation' },
-      { icon: ShieldCheck, text: 'ID, payment and 4-digit code at the door' },
-      { icon: Smartphone, text: 'Install the Driver app on your phone' },
+      { icon: Bike, text: 'Vehicle number and driving licence' },
+      { icon: MapPin, text: 'Live location and maps navigation' },
+      { icon: ShieldCheck, text: 'Check ID and payment at delivery' },
+      { icon: Smartphone, text: 'Install the app on your phone' },
     ],
   },
 };
@@ -100,12 +100,12 @@ function HeroPanel({ appRole }: { appRole: AppRole }) {
         </div>
 
         <Link to="/apps" className="mt-7 inline-flex min-h-11 items-center gap-2 rounded-2xl border border-white/20 bg-white/10 px-4 text-sm font-bold text-white backdrop-blur transition hover:bg-white/15">
-          <Download size={16} /> Get Customer, Shop &amp; Driver apps
+          <Download size={16} /> Get all three apps
         </Link>
       </div>
 
       <p className="relative max-w-md text-[11px] leading-relaxed text-white/45">
-        Demo project. Fake shops, test users, no real money. Online alcohol sale needs state Excise permission. 21+ only. Never drink and drive.
+        Demo app. Fake shops and test users. No real money. 21+ only. Never drink and drive.
       </p>
     </div>
   );
@@ -118,11 +118,11 @@ function TermsTicks({
 }) {
   return (
     <div className="space-y-2 rounded-2xl border border-line bg-page/50 p-3">
-      <p className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-muted"><FileText size={14} className="text-brand" /> Agreements, rules and age limit</p>
+      <p className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-muted"><FileText size={14} className="text-brand" /> Age and rules</p>
       <ConsentTick checked={ageConfirmed} onClick={onAge}>I am <strong>21 years or older</strong> and will show a valid government ID at the door.</ConsentTick>
       <ConsentTick checked={acceptedTerms} onClick={onTerms}>I accept the <strong>Terms &amp; Rules</strong>, Privacy Policy and age limits.</ConsentTick>
       <p className="text-[11px] leading-relaxed text-muted">
-        No sale to minors or intoxicated persons. Never drink and drive. Do not share your delivery code before ID and payment. Demo data only.
+        No sale to minors. Never drink and drive. Do not share your delivery code before the ID check and payment.
       </p>
     </div>
   );
@@ -190,7 +190,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
         setPending({ token: res.pendingToken, profile: res.profile });
         setName(res.profile.name);
         setError('');
-        show('Google verified. Confirm your mobile number and details.', 'info');
+        show('Google verified. Add your mobile number and details.', 'info');
       }
     } catch (err: any) {
       setError(err?.message ?? 'Google login failed. Please try again.');
@@ -235,7 +235,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
       return;
     }
     if (!/^[6-9]\d{9}$/.test(phone.trim())) {
-      setError('Enter a valid 10-digit mobile number. Mobile number is mandatory.');
+      setError('Enter a valid 10-digit mobile number.');
       return;
     }
     if (appRole === 'shop') {
@@ -266,7 +266,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
             : {}),
         };
         await completeGoogle(payload);
-        show('Account created with Google. Welcome to BottleRoute!', 'success');
+        show('Account created.', 'success');
       } else {
         const payload: RegisterPayload = {
           name: name.trim(),
@@ -287,9 +287,9 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
             : {}),
         };
         const next = await register(payload);
-        if (next.role === 'shop') show('Shop account created. Add stock and open your shop right away.', 'success');
-        else if (next.role === 'rider') show('Driver account created. Go online to start taking orders.', 'success');
-        else show('Welcome to BottleRoute!', 'success');
+        if (next.role === 'shop') show('Shop account created. Add stock to start selling.', 'success');
+        else if (next.role === 'rider') show('Driver account created. Go online to take orders.', 'success');
+        else show('Account created.', 'success');
       }
     } catch (err: any) {
       if (err?.code === 'GOOGLE_SESSION_EXPIRED') setPending(null);
@@ -325,16 +325,16 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
       : `${content.label} login`;
 
   const subheading = onboarding
-    ? 'Google is verified. Your mobile number is mandatory. Fill the remaining details to continue.'
+    ? 'Google is verified. Add your mobile number and the remaining details.'
     : effectiveMode === 'register'
       ? appRole === 'shop'
-        ? 'Sign up with Google. Add shop address, live location, licence number, licence photo and a real shop photo.'
+        ? 'Add your shop address, location, licence and photos.'
         : appRole === 'rider'
-          ? 'Rapido-style driver sign-up. Add your vehicle, driving licence and photo.'
-          : 'Sign up with Google and verify your mobile number. Then accept the age and rules to enter.'
+          ? 'Add your vehicle, driving licence and photo.'
+          : 'Sign up with Google and add your mobile number.'
       : appRole === 'rider'
-        ? 'Log in with your mobile number and password. New driver? Create your account below.'
-        : 'Use Google with your registered mobile number, or log in with phone number and password.';
+        ? 'Log in with your mobile number and password. New here? Create an account below.'
+        : 'Log in with Google, or use your mobile number and password.';
 
   return (
     <div className="min-h-dvh bg-page lg:grid lg:grid-cols-[1.05fr_0.95fr] lg:bg-white">
@@ -377,7 +377,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
               <div className="mt-5">
                 <GoogleButton clientId={config.googleClientId} onCredential={handleGoogleCredential} onError={handleGoogleError} disabled={busy || demoBusy !== null} label={effectiveMode === 'register' ? 'Sign up with Google' : 'Log in with Google'} />
                 <p className="mt-2.5 text-center text-[11px] leading-relaxed text-muted">
-                  Google verifies your name and email. Your <strong>mobile number is mandatory</strong> on the next step.
+                  Google verifies your name and email. We ask for your <strong>mobile number</strong> next.
                 </p>
               </div>
             )}
@@ -385,7 +385,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
             {!isRider && !config.googleConfigured && (
               <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-warn/20 bg-warn-soft px-4 py-3 text-xs font-semibold leading-relaxed text-warn">
                 <ShieldCheck size={15} className="mt-0.5 shrink-0" />
-                <span>Google login is not set up on the server yet. Add <strong>GOOGLE_CLIENT_ID</strong> to enable Google sign-in. Until then, use mobile number and password below.</span>
+                <span>Google login is not set up yet. Use your mobile number and password below.</span>
               </div>
             )}
 
@@ -405,14 +405,14 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
             {!isRider && config.googleConfigured && effectiveMode === 'login' && (
               <div className="my-5 flex items-center gap-3">
                 <span className="h-px flex-1 bg-line" />
-                <span className="text-[11px] font-bold uppercase tracking-wide text-muted">or use mobile and password</span>
+                <span className="text-[11px] font-bold uppercase tracking-wide text-muted">or use mobile number and password</span>
                 <span className="h-px flex-1 bg-line" />
               </div>
             )}
 
             {!isRider && config.googleConfigured && effectiveMode === 'register' && !onboarding && (
               <div className="mt-4 rounded-2xl border border-line bg-page/60 px-4 py-3 text-center text-xs leading-relaxed text-muted">
-                New customer and shop accounts use Google. Already registered? <Link to={paths.login} className="font-bold text-brand underline underline-offset-2">Log in</Link>
+                New accounts use Google. Already have an account? <Link to={paths.login} className="font-bold text-brand underline underline-offset-2">Log in</Link>
               </div>
             )}
 
@@ -435,7 +435,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                         inputMode="numeric" autoComplete="tel" placeholder="10-digit mobile number" required
                       />
                     </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-muted">Your mobile number is mandatory and is used for delivery updates and account recovery.</p>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-muted">We use this number for delivery updates and account recovery.</p>
                   </div>
                 )}
 
@@ -459,7 +459,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                   <div>
                     <label className="label" htmlFor="reg-dob">Date of birth</label>
                     <input id="reg-dob" className="input" type="date" value={dob} onChange={(e) => setDob(e.target.value)} max={new Date().toISOString().slice(0, 10)} autoComplete="bday" required />
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-muted">You must be at least 21. Your date of birth cannot be changed later. ID is checked at the door.</p>
+                    <p className="mt-1.5 text-[11px] leading-relaxed text-muted">You must be 21 or older. ID is checked at the door.</p>
                   </div>
                 )}
 
@@ -505,7 +505,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                       signup={!pending}
                       uploadsConfigured={config.uploadsConfigured}
                     />
-                    <p className="text-[11px] leading-relaxed text-muted">Use real details in production. Demo: use fake licence details and do not upload real private documents.</p>
+                    <p className="text-[11px] leading-relaxed text-muted">Demo: use fake details. Do not upload real private documents.</p>
                   </div>
                 )}
 
@@ -530,14 +530,14 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                     </div>
                     <ImageUpload
                       label="Your photo"
-                      hint="A clear face photo helps the shop and customer recognise you at pickup and delivery."
+                      hint="A clear face photo. Shops and customers use it to find you."
                       kind="rider"
                       value={riderPhoto}
                       onChange={setRiderPhoto}
                       signup
                       uploadsConfigured={config.uploadsConfigured}
                     />
-                    <p className="text-[11px] leading-relaxed text-muted">Demo: use fake vehicle and licence details. Never enter Aadhaar numbers or real private documents.</p>
+                    <p className="text-[11px] leading-relaxed text-muted">Demo: use fake details. Never enter Aadhaar or real private documents.</p>
                   </div>
                 )}
 
@@ -592,7 +592,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                   <ArrowRight size={16} className="shrink-0 text-muted" />
                 </button>
                 <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted">
-                  <MailCheck size={13} className="mt-0.5 shrink-0" /> Demo login uses the test password <code className="rounded bg-page px-1 font-bold">demo1234</code>. You still need to tick the 21+ and rules boxes before entering.
+                  <MailCheck size={13} className="mt-0.5 shrink-0" /> Demo login uses the test password <code className="rounded bg-page px-1 font-bold">demo1234</code>. Tick the 21+ and rules boxes to enter.
                 </p>
               </>
             )}
@@ -610,7 +610,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
           </div>
 
           <p className="mt-4 text-center text-[11px] leading-relaxed text-muted">
-            Demo project only. Fake shops, test users, no real money. 21+ only. Never drink and drive.
+            Demo app. Fake shops and test users. No real money. 21+ only.
           </p>
         </div>
       </div>

@@ -19,10 +19,6 @@ import { InstallBanner } from '../components/InstallBanner';
 import { EmptyState, ErrorState, PageSkeleton, SectionHeading } from '../components/ui';
 import { BottleArt } from '../components/BottleArt';
 
-const CATEGORY_EMOJI: Record<string, string> = {
-  whisky: '🥃', rum: '🥃', vodka: '🍸', brandy: '🥃', gin: '🍸', wine: '🍷', beer: '🍺',
-};
-
 const ACTIVE_ICON: Record<string, typeof Clock> = {
   PLACED: Clock, ACCEPTED: Store, PACKED: PackageCheck, RIDER_ASSIGNED: Bike, PICKED_UP: Bike, ARRIVED: MapPin,
 };
@@ -124,7 +120,7 @@ export function HomePage() {
 
   const openCount = data.shops.filter((s) => s.isOpen).length;
   const shownOpenCount = shops.filter((s) => s.isOpen).length;
-  const shownShopCount = hasFilter ? `${shops.length} of ${data.shops.length} shops` : `${data.shops.length} total`;
+  const shownShopCount = hasFilter ? `${shops.length} of ${data.shops.length} shops` : `${data.shops.length} shops`;
 
   return (
     <AppShell pageTitle="Home" pageSubtitle={`Delivering to ${address?.label ?? 'your area'} · ${openCount} shops open`} mobileHeader={false} bottomSpace="cart">
@@ -151,7 +147,7 @@ export function HomePage() {
       <div className="mb-5 hidden items-end justify-between gap-4 lg:flex">
         <div>
           <p className="text-xs font-extrabold uppercase tracking-[0.16em] text-brand">{greeting()}, {user?.name?.split(' ')[0]}</p>
-          <h2 className="mt-1 font-display text-[34px] font-extrabold leading-tight">What are we bringing tonight?</h2>
+          <h2 className="mt-1 font-display text-[34px] font-extrabold leading-tight">Choose a shop near you</h2>
         </div>
         <Link to="/profile" className="flex items-center gap-3 rounded-2xl border border-line bg-white px-4 py-2.5 shadow-sm transition hover:bg-page">
           <span className="flex h-9 w-9 items-center justify-center rounded-xl bg-brand-soft text-brand"><MapPin size={18} /></span>
@@ -182,10 +178,10 @@ export function HomePage() {
               <ShieldCheck size={13} /> 21+ only · ID check at door
             </span>
             <h1 className="mt-3.5 font-display text-[30px] font-extrabold leading-[1.06] text-balance sm:text-[38px] lg:text-[44px]">
-              Thirsty? We'll bring the bottle.
+              Drinks at your door, in minutes.
             </h1>
             <p className="mt-2.5 max-w-md text-sm leading-relaxed text-white/72 sm:text-[15px]">
-              Order from a nearby wine shop. Pay cash or UPI at your door. Follow your rider live on the map.
+              Order from a nearby wine shop. Pay cash or UPI at delivery.
             </p>
             <div className="mt-4 flex flex-wrap gap-2 text-xs font-bold">
               <span className="inline-flex items-center gap-1.5 rounded-full bg-white/12 px-3 py-1.5 text-white/90"><Clock size={14} /> 20–30 min</span>
@@ -232,7 +228,7 @@ export function HomePage() {
         </button>
         {CATEGORIES.map((c) => (
           <button key={c.id} type="button" onClick={() => setCategory(c.id)} className={`chip ${category === c.id ? 'chip-active' : ''}`}>
-            <span aria-hidden="true">{CATEGORY_EMOJI[c.id]}</span> {c.label}
+            {c.label}
           </button>
         ))}
       </div>
@@ -269,7 +265,7 @@ export function HomePage() {
         <div className="min-w-0">
           <SectionHeading
             title="Shops near you"
-            subtitle={`${shownOpenCount} open now · ${shownShopCount} · prices and stock update live`}
+            subtitle={`${shownOpenCount} open now · ${shownShopCount}`}
             action={category !== 'all' ? (
               <span className="badge" style={{ background: `${categoryInfo(category).color}18`, color: categoryInfo(category).color }}>
                 {categoryInfo(category).label}
@@ -279,8 +275,8 @@ export function HomePage() {
           {shops.length === 0 ? (
             <EmptyState
               icon={Wine}
-              title="No shops match these filters"
-              text="Try another area, distance or category, or use Clear all filters to see every shop."
+              title="No shops found"
+              text="Try another area, distance or category."
             />
           ) : (
             <div className="stagger grid gap-3 lg:grid-cols-2 lg:gap-4" id="shops">
@@ -290,9 +286,9 @@ export function HomePage() {
 
           <div className="mt-7 hidden grid-cols-3 gap-4 lg:grid">
             {[
-              { icon: Store, title: '1. Pick a shop', text: 'See open wine shops near you with distance and ETA.' },
-              { icon: ShoppingBag, title: '2. Add bottles', text: 'Choose brands and sizes. Stock is reserved when you order.' },
-              { icon: Bike, title: '3. Pay & track', text: 'Cash or UPI at the door. Share your 4-digit code after ID check.' },
+              { icon: Store, title: '1. Pick a shop', text: 'See open shops near you.' },
+              { icon: ShoppingBag, title: '2. Add bottles', text: 'Pick brands and sizes. Stock is held when you order.' },
+              { icon: Bike, title: '3. Pay and track', text: 'Pay cash or UPI at the door. Track your rider live.' },
             ].map((s) => (
               <div key={s.title} className="card-flat flex items-start gap-3 p-4">
                 <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand"><s.icon size={19} /></span>
@@ -305,7 +301,7 @@ export function HomePage() {
           </div>
 
           <p className="mt-7 text-center text-[11px] leading-relaxed text-muted lg:hidden">
-            Demo only. Fake shops, test users, no real money. 21+ only. Never drink and drive.
+            Demo app. Fake shops and test data. No real money. 21+ only.
           </p>
         </div>
 
@@ -325,7 +321,7 @@ export function HomePage() {
           </div>
           <div className="mt-3 flex items-start gap-2.5 rounded-2xl border border-line bg-white/70 px-4 py-3 text-[11px] leading-relaxed text-muted">
             <ShieldCheck size={15} className="mt-0.5 shrink-0 text-brand" />
-            <span>21+ only. The rider checks your ID first, then collects payment, then asks for your 4-digit delivery code.</span>
+            <span>21+ only. The rider checks your ID before payment and delivery code.</span>
           </div>
         </aside>
       </div>
