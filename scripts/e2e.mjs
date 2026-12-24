@@ -42,13 +42,20 @@ if (!authConfig.googleConfigured) {
   ok(r.status === 401 && r.data.error === 'INVALID_GOOGLE_TOKEN', 'Google login rejects an invalid ID token');
 }
 if (!authConfig.uploadsConfigured) {
-  r = await anon.call('/api/uploads/sign', 'POST', { kind: 'shop', signup: true });
+  r = await anon.call('/api/uploads/sign', 'POST', { kind: 'shop' });
   ok(r.status === 503 && r.data.error === 'UPLOADS_NOT_CONFIGURED', 'photo upload reports Cloudinary not configured');
 } else {
   r = await anon.call('/api/uploads/sign', 'POST', { kind: 'shop', signup: true });
-  ok(r.status === 200 && !!r.data.cloudName && !!r.data.signature && r.data.folder === 'bottleroute/shop', 'photo upload signs Cloudinary params');
-  r = await anon.call('/api/uploads/sign', 'POST', { kind: 'shop', signup: false });
-  ok(r.status === 401, 'photo upload signing requires login or sign-up');
+  ok(r.status === 401, 'photo upload signing rejects a random caller without a signup token');
+  r = await anon.call('/api/uploads/signup-token', 'POST', { role: 'shop' });
+  ok(r.status === 200 && typeof r.data.token === 'string', 'signup upload token issued');
+  const shopUploadToken = r.data.token;
+  r = await anon.call('/api/uploads/sign', 'POST', { kind: 'rider', signupToken: shopUploadToken });
+  ok(r.status === 401, 'shop signup token cannot sign a rider upload');
+  r = await anon.call('/api/uploads/sign', 'POST', { kind: 'shop', signupToken: shopUploadToken });
+  ok(r.status === 200 && !!r.data.cloudName && !!r.data.signature && r.data.folder === 'bottleroute/shop', 'photo upload signs Cloudinary params with a signup token');
+  r = await anon.call('/api/uploads/sign', 'POST', { kind: 'shop', signupToken: shopUploadToken });
+  ok(r.status === 401, 'signup upload token is single use');
 }
 r = await anon.call('/api/auth/google/complete', 'POST', { pendingToken: 'not-a-real-token', role: 'customer', phone: '9099999999', acceptedTerms: true, ageConfirmed: true, dob: '1995-01-01', name: 'Test User' });
 ok(r.status === 400 && r.data.error === 'GOOGLE_SESSION_EXPIRED', 'Google profile completion rejects an invalid pending token');
@@ -174,13 +181,18 @@ ok(r.status === 200, 'problem report accepted');
 // Customer cancel before shop accepts: stock returns
 r = await cust.call('/api/home');
 const beforeCancelStock = r.data.shops.find((s) => s.id === 's-madhapur').products.find((p) => p.id === prod.id).stock;
-r = await cust.call('/api/orders', 'POST', { shopId: 's-madhapur', addressId: addr.id, payMethod: 'UPI', idempotencyKey: 'cancel-' + Date.now(), items: [{ productId: prod.id, qty: 1 }] });
+const payMethod = authConfig.upiId ? 'UPI' : 'CASH';
+if (!authConfig.upiId) {
+  const upiTry = await cust.call('/api/orders', 'POST', { shopId: 's-madhapur', addressId: addr.id, payMethod: 'UPI', idempotencyKey: 'upi-off-' + Date.now(), items: [{ productId: prod.id, qty: 1 }] });
+  ok(upiTry.status === 409 && upiTry.data.error === 'UPI_NOT_AVAILABLE', 'UPI order is rejected when UPI_ID is not set');
+}
+r = await cust.call('/api/orders', 'POST', { shopId: 's-madhapur', addressId: addr.id, payMethod, idempotencyKey: 'cancel-' + Date.now(), items: [{ productId: prod.id, qty: 1 }] });
 const cancelId = r.data.orderId;
 const afterPlaceStock = (await cust.call('/api/home')).data.shops.find((s) => s.id === 's-madhapur').products.find((p) => p.id === prod.id).stock;
 ok(afterPlaceStock === beforeCancelStock - 1, `new order reserved one bottle ${beforeCancelStock} -> ${afterPlaceStock}`);
 r = await cust.call('/api/orders/' + cancelId);
 const cancelCode = r.data.order.code;
-ok(r.data.order.payMethod === 'UPI' && !!cancelCode, 'UPI order created with code');
+ok(r.data.order.payMethod === payMethod && !!cancelCode, `${payMethod} order created with code`);
 r = await cust.call(`/api/orders/${cancelId}/cancel`, 'POST', {});
 ok(r.status === 200 && r.data.order.status === 'CANCELLED', 'customer cancelled before accept');
 r = await cust.call('/api/home');

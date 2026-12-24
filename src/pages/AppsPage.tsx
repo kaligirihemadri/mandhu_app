@@ -99,7 +99,7 @@ export function AppsPage() {
           </p>
         </div>
 
-        <p className="mt-6 text-center text-[11px] leading-relaxed text-muted">Demo app. 21+ only. Show ID at the door. Never drink and drive.</p>
+        <p className="mt-6 text-center text-[11px] leading-relaxed text-muted">21+ only. Show ID at the door. Never drink and drive.</p>
       </main>
     </div>
   );

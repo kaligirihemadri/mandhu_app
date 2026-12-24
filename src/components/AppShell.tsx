@@ -113,9 +113,6 @@ export function AppShell({
           ))}
         </nav>
         <div className="space-y-3 p-4">
-          <div className="rounded-2xl border border-line bg-page/70 px-3.5 py-3 text-[11px] leading-relaxed text-muted">
-            <strong className="text-ink">Demo mode.</strong> Test users and fake shops. No real payments.
-          </div>
           {user && (
             <div className="flex items-center gap-2 rounded-2xl border border-line px-2 py-2">
               <Link to="/profile" className="flex min-w-0 flex-1 items-center gap-2.5 rounded-xl px-1.5 py-1 hover:bg-page">

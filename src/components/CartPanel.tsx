@@ -8,6 +8,7 @@ import { money } from '../../shared/types';
 import { DEFAULT_CENTER } from '../../shared/geo';
 import { api } from '../lib/api';
 import { useCart } from '../lib/cart';
+import { useAuthConfig } from '../lib/config';
 import { useToast } from '../lib/toast';
 import { servicePauseReason } from '../lib/format';
 import { askNotifications } from '../lib/sound';
@@ -31,6 +32,8 @@ interface CartPanelProps {
 export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClose, wide = false, className = '' }: CartPanelProps) {
   const { items, shopName, subtotal, setQty, removeItem, clear } = useCart();
   const { show } = useToast();
+  const { config } = useAuthConfig();
+  const upiEnabled = Boolean(config.upiId);
   const [payMethod, setPayMethod] = useState<'CASH' | 'UPI'>('CASH');
   const [addressId, setAddressId] = useState('');
   const [busy, setBusy] = useState(false);
@@ -56,6 +59,10 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
       setAddressId(preferred?.id ?? '');
     }
   }, [addresses, addressId]);
+
+  useEffect(() => {
+    if (!upiEnabled && payMethod === 'UPI') setPayMethod('CASH');
+  }, [upiEnabled, payMethod]);
 
   const paused = servicePauseReason(rules);
   const spiritCount = useMemo(() => items.filter((i) => i.category !== 'beer').reduce((s, i) => s + i.qty, 0), [items]);
@@ -100,7 +107,7 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
 
   const useMyLocation = () => {
     if (!navigator.geolocation) {
-      show('Location is not supported on this device. Using the demo area.', 'warning');
+      show('Location is not supported on this device. Using the default area.', 'warning');
       return;
     }
     setLocating(true);
@@ -112,7 +119,7 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
       },
       () => {
         setLocating(false);
-        show('Could not get location. Using the demo area near Hitech City.', 'warning');
+        show('Could not get location. Using a default location near Hitech City.', 'warning');
       },
       { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 },
     );
@@ -232,7 +239,7 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
               {savingAddress ? <Spinner className="h-4 w-4" /> : null} Save address
             </button>
           </div>
-          <p className="text-[11px] leading-relaxed text-muted">For this demo, the rider uses the map pin from this address. Use the device location for a real pin.</p>
+          <p className="text-[11px] leading-relaxed text-muted">The rider uses the map pin from this address. Use the device location for an exact pin.</p>
         </div>
       )}
       {addresses.length === 0 && !showAddressForm ? (
@@ -284,20 +291,25 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
         </button>
         <button
           type="button"
-          onClick={() => setPayMethod('UPI')}
-          className={`flex min-h-[74px] items-center gap-2.5 rounded-2xl border p-3 text-left transition ${payMethod === 'UPI' ? 'border-brand bg-brand-soft/70' : 'border-line bg-white hover:bg-page'}`}
+          onClick={() => { if (upiEnabled) setPayMethod('UPI'); }}
+          disabled={!upiEnabled}
+          className={`flex min-h-[74px] items-center gap-2.5 rounded-2xl border p-3 text-left transition disabled:cursor-not-allowed disabled:opacity-55 ${payMethod === 'UPI' ? 'border-brand bg-brand-soft/70' : 'border-line bg-white hover:bg-page'}`}
         >
           <span className={`flex h-10 w-10 shrink-0 items-center justify-center rounded-xl ${payMethod === 'UPI' ? 'bg-brand text-white' : 'bg-page text-ink'}`}>
             <Smartphone size={20} />
           </span>
           <span>
             <span className="block text-sm font-extrabold">UPI</span>
-            <span className="block text-[11px] leading-tight text-muted">Scan QR at door</span>
+            <span className="block text-[11px] leading-tight text-muted">{upiEnabled ? 'Scan QR at door' : 'Not available now'}</span>
           </span>
         </button>
       </div>
       <p className="mt-2 text-[11px] leading-relaxed text-muted">
-        {payMethod === 'CASH' ? 'Keep exact change ready. The rider collects the full amount at your door.' : 'A UPI QR appears at the door. Demo only — no real money moves.'}
+        {!upiEnabled
+          ? 'UPI payment is not set up yet. Pay cash at the door.'
+          : payMethod === 'CASH'
+            ? 'Keep exact change ready. The rider collects the full amount at your door.'
+            : 'A UPI QR appears at the door. Pay only after the customer shows a successful payment screen.'}
       </p>
     </div>
   );
@@ -358,7 +370,7 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
         {actionBlock}
         {wide && (
           <div className="flex items-center justify-between rounded-2xl border border-line px-4 py-3 text-xs text-muted">
-            <span className="inline-flex items-center gap-1.5"><LockKeyhole size={13} /> Secure demo checkout</span>
+            <span className="inline-flex items-center gap-1.5"><LockKeyhole size={13} /> Secure checkout</span>
             <Link to="/" className="inline-flex items-center font-bold text-brand">Add more bottles <ChevronRight size={14} /></Link>
           </div>
         )}

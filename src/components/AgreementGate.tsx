@@ -10,7 +10,7 @@ const RULES = [
   'I will not order alcohol for anyone under 21, for an intoxicated person, or for resale.',
   'I will not drink and drive. Alcohol is injurious to health.',
   'I accept the Terms & Rules and Privacy Policy, including location use for delivery and live rider tracking.',
-  'I understand this is a demo project. Shops, users and payments are test data unless live services are enabled.',
+  'I will pay the full order amount at the door by cash or UPI after the ID check.',
 ];
 
 export function ConsentTick({

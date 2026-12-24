@@ -49,7 +49,7 @@ export async function readRules(env: Env, stateCode = 'AP'): Promise<StateRules>
   const dry = await env.DB.prepare('SELECT day FROM dry_days WHERE state_code = ? ORDER BY day').bind(stateCode).all<{ day: string }>();
   return {
     stateCode: row?.state_code ?? stateCode,
-    stateName: row?.state_name ?? 'Demo state',
+    stateName: row?.state_name ?? 'Andhra Pradesh / Telangana',
     minAge: row?.min_age ?? 21,
     deliveryEnabled: Boolean(row?.delivery_enabled ?? 1),
     openTime: row?.open_time ?? '00:00',

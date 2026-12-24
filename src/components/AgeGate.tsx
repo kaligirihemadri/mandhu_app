@@ -26,7 +26,7 @@ export function AgeGate() {
           <div className="absolute -bottom-28 -left-16 h-96 w-96 rounded-full bg-accent/20 blur-3xl" />
           <div className="relative"><Logo light /></div>
           <div className="relative max-w-lg">
-            <p className="text-xs font-bold uppercase tracking-[0.22em] text-white/60">Demo project · 21+ only</p>
+            <p className="text-xs font-bold uppercase tracking-[0.22em] text-white/60">21+ only · Show ID at the door</p>
             <h1 className="mt-4 font-display text-5xl font-extrabold leading-[1.05] text-balance">
               Drinks at your door.<br /><span className="text-[#ffb18f]">In minutes.</span>
             </h1>
@@ -42,7 +42,7 @@ export function AgeGate() {
             </div>
           </div>
           <p className="relative max-w-md text-xs leading-relaxed text-white/50">
-            Alcohol is for adults only. This is a student demo with fake shops and test orders. Online sale and home delivery need state Excise permission. Never drink and drive.
+            Alcohol is for adults only. Online sale and home delivery need state Excise permission. Never drink and drive.
           </p>
         </div>
 
@@ -67,7 +67,7 @@ export function AgeGate() {
                   </button>
                 </div>
                 <div className="mt-6 rounded-2xl bg-page p-4 text-xs leading-relaxed text-muted">
-                  <strong className="text-ink">Demo only:</strong> all shops, users, orders and payments are test data. No real alcohol is sold and no real money moves.
+                  You must show a valid government ID at the door. Delivery is only for customers aged 21 or older.
                 </div>
               </>
             ) : (

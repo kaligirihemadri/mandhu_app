@@ -21,10 +21,12 @@ export function QrCode({ value, size = 190, className = '' }: { value: string; s
   return <img src={src} alt="UPI payment QR code" width={size} height={size} className={`rounded-2xl ${className}`} />;
 }
 
-export function upiLink(amount: number, orderId: string): string {
+export function upiLink(amount: number, orderId: string, upiId: string): string {
+  const id = (upiId ?? '').trim();
+  if (!id) return '';
   const params = new URLSearchParams({
-    pa: 'bottleroute.demo@upi',
-    pn: 'BottleRoute Demo',
+    pa: id,
+    pn: 'BottleRoute',
     am: String(amount),
     cu: 'INR',
     tn: `Order ${orderId.slice(-6).toUpperCase()}`,

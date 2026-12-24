@@ -105,7 +105,7 @@ function HeroPanel({ appRole }: { appRole: AppRole }) {
       </div>
 
       <p className="relative max-w-md text-[11px] leading-relaxed text-white/45">
-        Demo app. Fake shops and test users. No real money. 21+ only. Never drink and drive.
+        21+ only. Show ID at the door. Never drink and drive.
       </p>
     </div>
   );
@@ -169,13 +169,8 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
 
   useEffect(() => {
     if (!user) return;
-    if (user.role === 'admin') {
-      setError('This account cannot use the app. Log in as a customer, wine shop or driver.');
-      void logout();
-      return;
-    }
     navigate(ROLE_HOME[user.role], { replace: true });
-  }, [user, navigate, logout]);
+  }, [user, navigate]);
 
   const handleGoogleCredential = useCallback(async (credential: string) => {
     setError('');
@@ -492,7 +487,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                       value={licencePhoto}
                       onChange={setLicencePhoto}
                       pendingToken={pending?.token}
-                      signup={!pending}
+                      signupRole={pending ? undefined : 'shop'}
                       uploadsConfigured={config.uploadsConfigured}
                     />
                     <ImageUpload
@@ -502,10 +497,10 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                       value={shopPhoto}
                       onChange={setShopPhoto}
                       pendingToken={pending?.token}
-                      signup={!pending}
+                      signupRole={pending ? undefined : 'shop'}
                       uploadsConfigured={config.uploadsConfigured}
                     />
-                    <p className="text-[11px] leading-relaxed text-muted">Demo: use fake details. Do not upload real private documents.</p>
+                    <p className="text-[11px] leading-relaxed text-muted">Upload clear photos. Do not upload Aadhaar or other private IDs.</p>
                   </div>
                 )}
 
@@ -534,10 +529,10 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                       kind="rider"
                       value={riderPhoto}
                       onChange={setRiderPhoto}
-                      signup
+                      signupRole="rider"
                       uploadsConfigured={config.uploadsConfigured}
                     />
-                    <p className="text-[11px] leading-relaxed text-muted">Demo: use fake details. Never enter Aadhaar or real private documents.</p>
+                    <p className="text-[11px] leading-relaxed text-muted">Upload a clear face photo. Never upload Aadhaar or other private IDs.</p>
                   </div>
                 )}
 
@@ -569,7 +564,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
               </div>
             )}
 
-            {effectiveMode === 'login' && demo && (
+            {effectiveMode === 'login' && demo && config.demoSeeded && (
               <>
                 <div className="my-5 flex items-center gap-3">
                   <span className="h-px flex-1 bg-line" />
@@ -610,7 +605,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
           </div>
 
           <p className="mt-4 text-center text-[11px] leading-relaxed text-muted">
-            Demo app. Fake shops and test users. No real money. 21+ only.
+            21+ only. Show ID at the door. Never drink and drive.
           </p>
         </div>
       </div>

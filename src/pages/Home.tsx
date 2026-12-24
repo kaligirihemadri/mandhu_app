@@ -301,7 +301,7 @@ export function HomePage() {
           </div>
 
           <p className="mt-7 text-center text-[11px] leading-relaxed text-muted lg:hidden">
-            Demo app. Fake shops and test data. No real money. 21+ only.
+            21+ only. Show ID at the door. Never drink and drive.
           </p>
         </div>
 

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Navigate, useNavigate } from 'react-router-dom';
 import {
   Bike, Delete, Info, LocateFixed, LogOut, MapPin, Plus, ShieldCheck, Store, Trash2, UserRound,
 } from 'lucide-react';
@@ -77,6 +77,7 @@ export function ProfilePage() {
   useEffect(() => { void loadShop(); }, [loadShop]);
 
   if (!user) return null;
+  if (user.role === 'admin') return <Navigate to="/admin" replace />;
 
   const saveShop = async () => {
     if (shopNameInput.trim().length < 3) { show('Enter the wine shop name.', 'warning'); return; }
@@ -108,11 +109,11 @@ export function ProfilePage() {
     }
   };
 
-  const RoleIcon = user.role === 'shop' ? Store : user.role === 'rider' ? Bike : user.role === 'admin' ? ShieldCheck : UserRound;
+  const RoleIcon = user.role === 'shop' ? Store : user.role === 'rider' ? Bike : UserRound;
 
   const useMyLocation = () => {
     if (!navigator.geolocation) {
-      show('Location is not supported here. Using the demo area.', 'warning');
+      show('Location is not supported here. Using the default area.', 'warning');
       return;
     }
     setLocating(true);
@@ -124,7 +125,7 @@ export function ProfilePage() {
       },
       () => {
         setLocating(false);
-        show('Could not get location. Using the demo area near Hitech City.', 'warning');
+        show('Could not get location. Using a default location near Hitech City.', 'warning');
       },
       { enableHighAccuracy: true, timeout: 6000, maximumAge: 30000 },
     );
@@ -358,10 +359,10 @@ export function ProfilePage() {
             )}
 
             <div className="card p-4 lg:p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Info size={19} className="text-brand" /> About this demo</h3>
+              <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Info size={19} className="text-brand" /> About BottleRoute</h3>
               <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-ink/75">
-                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> All shops, users, licence numbers and orders are test data. No real alcohol is sold.</li>
-                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Cash and UPI at the door are simulated. The UPI QR uses a fake ID and takes no money.</li>
+                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Shops, licence numbers and orders are checked by BottleRoute before delivery in your area.</li>
+                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Pay cash or UPI at the door. Pay only after the rider checks your ID.</li>
                 <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Rider location updates only while the rider app is open and the screen stays on.</li>
                 <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Never share your delivery code before the ID check and payment. Do not drink and drive.</li>
               </ul>

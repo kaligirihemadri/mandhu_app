@@ -21,6 +21,8 @@ import { TrackPage } from './pages/Track';
 import { ProfilePage } from './pages/Profile';
 import { ShopPanel } from './pages/ShopPanel';
 import { RiderPanel } from './pages/RiderPanel';
+import { AdminLoginPage } from './pages/AdminLoginPage';
+import { AdminPanel } from './pages/AdminPanel';
 
 function Protected({ roles, children }: { roles?: Role[]; children: ReactNode }) {
   const { user, loading } = useAuth();
@@ -82,6 +84,8 @@ export default function App() {
         <Route path="/login" element={<Navigate to="/customer" replace />} />
         <Route path="/register" element={<Navigate to="/customer/register" replace />} />
         <Route path="/apps" element={<AppsPage />} />
+        <Route path="/admin/login" element={<AdminLoginPage />} />
+        <Route path="/admin" element={<Protected roles={['admin']}><AdminPanel /></Protected>} />
 
         <Route path="/" element={<Protected roles={['customer']}><HomePage /></Protected>} />
         <Route path="/store/:id" element={<Protected roles={['customer']}><StorePage /></Protected>} />

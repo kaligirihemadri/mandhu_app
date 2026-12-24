@@ -7,6 +7,7 @@ import {
 import type { Order, OrderRider, OrderStatus } from '../../shared/types';
 import { PAY_METHOD_LABELS, STATUS_HINTS, STATUS_LABELS, money } from '../../shared/types';
 import { useAuth } from '../lib/auth';
+import { useAuthConfig } from '../lib/config';
 import { usePoll, useNow } from '../lib/hooks';
 import { api } from '../lib/api';
 import { browserNotify, playChime } from '../lib/sound';
@@ -124,7 +125,7 @@ function ItemsCard({ order }: { order: Order }) {
   );
 }
 
-function PaymentReminder({ order, onShowQr }: { order: Order; onShowQr: () => void }) {
+function PaymentReminder({ order, onShowQr, canUpi }: { order: Order; onShowQr: () => void; canUpi: boolean }) {
   if (order.paid) return null;
   const showable = ['RIDER_ASSIGNED', 'PICKED_UP', 'ARRIVED'].includes(order.status);
   if (!showable) return null;
@@ -136,9 +137,9 @@ function PaymentReminder({ order, onShowQr }: { order: Order; onShowQr: () => vo
       <div className="min-w-0 flex-1">
         <p className="text-[10px] font-extrabold uppercase tracking-wide text-muted">Pay at the door</p>
         <p className="text-sm font-extrabold">{money(order.total)} · {order.payMethod === 'UPI' ? 'UPI' : 'Cash'}</p>
-        <p className="text-[11px] text-muted">{order.payMethod === 'UPI' ? 'Scan the QR when the rider arrives.' : 'Keep exact change ready for the rider.'}</p>
+        <p className="text-[11px] text-muted">{order.payMethod === 'UPI' ? (canUpi ? 'Scan the QR when the rider arrives.' : 'UPI is not available right now. Pay cash to the rider.') : 'Keep exact change ready for the rider.'}</p>
       </div>
-      {order.payMethod === 'UPI' && (
+      {order.payMethod === 'UPI' && canUpi && (
         <button onClick={onShowQr} className="btn-secondary !min-h-11 shrink-0 px-3 text-xs">Show QR</button>
       )}
     </div>
@@ -149,6 +150,8 @@ export function TrackPage() {
   const { id } = useParams();
   const navigate = useNavigate();
   const { user } = useAuth();
+  const { config } = useAuthConfig();
+  const upiId = config.upiId;
   const { show } = useToast();
   const now = useNow(1000);
   const { data, error, loading, refresh } = usePoll<{ order: Order }>(
@@ -422,7 +425,7 @@ export function TrackPage() {
                 </div>
               )}
 
-              <PaymentReminder order={order} onShowQr={() => setQrOpen(true)} />
+              <PaymentReminder order={order} onShowQr={() => setQrOpen(true)} canUpi={Boolean(upiId)} />
               <ItemsCard order={order} />
 
               <div className="card p-4 lg:hidden">
@@ -441,14 +444,22 @@ export function TrackPage() {
       {/* UPI QR modal */}
       <Modal open={qrOpen} onClose={() => setQrOpen(false)} title="Pay by UPI at the door" subtitle={`Order ${shortId(order.id)} · ${money(order.total)}`}>
         <div className="flex flex-col items-center text-center">
-          <div className="rounded-3xl border border-line bg-white p-3 shadow-sm">
-            <QrCode value={upiLink(order.total, order.id)} size={210} />
-          </div>
-          <p className="mt-4 font-display text-3xl font-extrabold">{money(order.total)}</p>
-          <p className="mt-1 text-sm text-muted">BottleRoute demo · UPI at the door</p>
-          <p className="mt-3 max-w-xs text-xs leading-relaxed text-muted">
-            <strong className="text-ink">Demo only:</strong> this QR uses a fake UPI ID. No real money is collected.
-          </p>
+          {upiId ? (
+            <>
+              <div className="rounded-3xl border border-line bg-white p-3 shadow-sm">
+                <QrCode value={upiLink(order.total, order.id, upiId)} size={210} />
+              </div>
+              <p className="mt-4 font-display text-3xl font-extrabold">{money(order.total)}</p>
+              <p className="mt-1 text-sm text-muted">BottleRoute · UPI at the door</p>
+              <p className="mt-3 max-w-xs text-xs leading-relaxed text-muted">
+                Scan this QR and pay the exact amount. Pay only after the rider checks your ID. Show the payment screen to the rider.
+              </p>
+            </>
+          ) : (
+            <p className="rounded-2xl bg-warn-soft px-4 py-3 text-sm font-semibold leading-relaxed text-warn">
+              UPI payment is not set up yet. Pay cash to the rider at the door.
+            </p>
+          )}
           <button onClick={() => setQrOpen(false)} className="btn-primary mt-5 w-full">Done</button>
         </div>
       </Modal>
