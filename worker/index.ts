@@ -12,7 +12,7 @@ import {
   SESSION_COOKIE, SESSION_TTL_MS, hashPassword, randomSalt, randomToken, safeEqual, sha256Hex,
   toUser, type UserRow,
 } from './auth';
-import type { GoogleProfile } from './google';
+import { verifyGoogleIdToken, type GoogleProfile } from './google';
 import type { SqlDb, SqlPrepared, SqlResult } from './sql';
 import { cloudinaryConfig, isCloudinaryImageUrl, signCloudinaryUpload } from './uploads';
 import {
@@ -177,28 +177,32 @@ const supabaseAnonKey = (env: Bindings) => (env.SUPABASE_ANON_KEY ?? '').trim();
 async function verifyGoogleWithSupabase(env: Bindings, credential: string): Promise<GoogleProfile | null> {
   const url = supabaseUrl(env);
   const key = supabaseAnonKey(env);
-  if (!url || !key) {
-    throw new HttpError(503, 'SUPABASE_NOT_CONFIGURED', 'Google login is not set up yet. Add SUPABASE_URL and SUPABASE_ANON_KEY to enable it.');
-  }
+  if (!url || !key) return null;
   let res: Response;
   try {
     res = await fetch(`${url}/auth/v1/token?grant_type=id_token`, {
       method: 'POST',
-      headers: { apikey: key, Authorization: `Bearer ${key}`, 'Content-Type': 'application/json' },
+      headers: { apikey: key, 'Content-Type': 'application/json' },
       body: JSON.stringify({ provider: 'google', id_token: credential }),
     });
   } catch {
-    throw new HttpError(503, 'SUPABASE_UNAVAILABLE', 'Could not reach the login service. Try again in a moment.');
+    console.warn('[google-auth] Supabase auth service is not reachable.');
+    return null;
   }
-  if (!res.ok) return null;
+  if (!res.ok) {
+    const detail = (await res.text().catch(() => '')).replace(/\s+/g, ' ').slice(0, 240);
+    console.warn(`[google-auth] Supabase id_token check failed: HTTP ${res.status} ${detail}`);
+    return null;
+  }
   const data: any = await res.json().catch(() => null);
   const authUser = data?.user;
   if (!authUser?.id || !authUser?.email) return null;
   const meta = authUser.user_metadata ?? {};
+  const googleSub = String(meta.provider_id || meta.sub || '').trim();
   const name = String(meta.full_name || meta.name || String(authUser.email).split('@')[0] || 'User').trim().slice(0, 60);
   const picture = typeof meta.avatar_url === 'string' ? meta.avatar_url : typeof meta.picture === 'string' ? meta.picture : undefined;
   return {
-    sub: String(authUser.id),
+    sub: googleSub || String(authUser.id),
     email: String(authUser.email).toLowerCase(),
     name,
     picture: picture ? picture.slice(0, 500) : undefined,
@@ -333,10 +337,9 @@ async function fullUser(env: Bindings, row: UserRow): Promise<User> {
 
 app.get('/api/auth/config', (c) => {
   const id = googleClientId(c.env);
-  const supabaseReady = Boolean(supabaseUrl(c.env) && supabaseAnonKey(c.env));
   return c.json({
     googleClientId: id,
-    googleConfigured: Boolean(id) && supabaseReady,
+    googleConfigured: Boolean(id),
     uploadsConfigured: Boolean(cloudinaryConfig(c.env)),
     upiId: upiIdFromEnv(c.env),
     demoSeeded: c.env.DEMO_SEED === '1',
@@ -351,10 +354,13 @@ app.post('/api/auth/google', async (c) => {
   const b = await body(c);
   const credential = cleanText(b.credential, 8000);
   if (!credential) throw bad('BAD_GOOGLE_TOKEN', 'Google sign-in did not return a token. Try again.');
-  const profile = await verifyGoogleWithSupabase(c.env, credential).catch((error) => {
+  const bySupabase = await verifyGoogleWithSupabase(c.env, credential).catch((error) => {
     if (error instanceof HttpError) throw error;
+    console.warn('[google-auth] Supabase check error:', error instanceof Error ? error.message : String(error));
     return null;
   });
+  /* Fallback: verify the Google ID token directly with Google's public keys and GOOGLE_CLIENT_ID. */
+  const profile = bySupabase ?? await verifyGoogleIdToken(credential, id).catch(() => null);
   if (!profile) throw new HttpError(401, 'INVALID_GOOGLE_TOKEN', 'Google sign-in could not be verified. Please try again.');
 
   const linked = await c.env.DB.prepare('SELECT * FROM users WHERE google_sub = ?').bind(profile.sub).first<UserRow & { blocked: number }>();
@@ -362,6 +368,19 @@ app.post('/api/auth/google', async (c) => {
     if (linked.blocked) throw new HttpError(403, 'ACCOUNT_BLOCKED', 'This account is blocked. Contact support.');
     await setSession(c, linked.id);
     return c.json({ user: await fullUser(c.env, linked) });
+  }
+
+  /* Legacy rows created before the direct Google check store the Supabase user id (a UUID).
+     Relink them to the verified Google subject so the same account keeps working. */
+  const legacy = profile.email
+    ? await c.env.DB.prepare('SELECT * FROM users WHERE lower(email) = lower(?)').bind(profile.email).first<UserRow & { blocked: number }>()
+    : null;
+  if (legacy && !legacy.blocked && legacy.google_sub && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(legacy.google_sub)) {
+    await c.env.DB.prepare('UPDATE users SET google_sub = ?, picture = COALESCE(picture, ?) WHERE id = ?')
+      .bind(profile.sub, profile.picture ?? null, legacy.id).run();
+    await setSession(c, legacy.id);
+    const row = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(legacy.id).first<UserRow>();
+    return c.json({ user: await fullUser(c.env, row!) });
   }
 
 
