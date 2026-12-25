@@ -16,7 +16,6 @@ import { CartPanel } from '../components/CartPanel';
 import { CartBar } from '../components/CartBar';
 import { ShopCard } from '../components/ShopCard';
 import { InstallBanner } from '../components/InstallBanner';
-import { ResumeButton } from '../components/ResumeModal';
 import { EmptyState, ErrorState, PageSkeleton, SectionHeading } from '../components/ui';
 import { BottleArt } from '../components/BottleArt';
 
@@ -300,18 +299,6 @@ export function HomePage() {
                 </div>
               </div>
             ))}
-          </div>
-
-          <div className="mt-7 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-line bg-white p-4 sm:p-5">
-            <div className="min-w-0 flex-1">
-              <p className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-brand">About this project</p>
-              <p className="mt-1 font-display text-lg font-extrabold">Built by Kaligiri Hemadri</p>
-              <p className="mt-1 text-sm leading-relaxed text-muted">
-                B.Tech CSE student · Pega Certified System Architect (CSA) · Winner, Government-Sponsored Hackathon 2026 (APSSDC &amp; District Collector, Chittoor) · 2nd prize, 24-Hour National-Level Hackathon, Gudur (2026).
-              </p>
-              <p className="mt-1 text-sm font-semibold text-ink">I built this project to show my skills. I am open to job and internship opportunities.</p>
-            </div>
-            <ResumeButton />
           </div>
 
           <p className="mt-7 text-center text-[11px] leading-relaxed text-muted lg:hidden">
