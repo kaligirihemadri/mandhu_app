@@ -32,7 +32,11 @@ function Protected({ roles, children }: { roles?: Role[]; children: ReactNode })
     const target = roles && roles.length === 1 ? LOGIN_PATH[roles[0]] : '/customer';
     return <Navigate to={target} replace state={{ from: location.pathname + location.search }} />;
   }
-  if (roles && !roles.includes(user.role)) return <Navigate to={ROLE_HOME[user.role]} replace />;
+  if (roles && !roles.includes(user.role)) {
+    // Send the user to that app's login so they can add this role with Google.
+    const target = roles.length === 1 ? LOGIN_PATH[roles[0]] : ROLE_HOME[user.role];
+    return <Navigate to={target} replace />;
+  }
   return <>{children}</>;
 }
 

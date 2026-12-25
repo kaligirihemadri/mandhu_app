@@ -359,7 +359,12 @@ app.post('/api/auth/google', async (c) => {
   const profile = bySupabase ?? await verifyGoogleIdToken(credential, id).catch(() => null);
   if (!profile) throw new HttpError(401, 'INVALID_GOOGLE_TOKEN', 'Google sign-in could not be verified. Please try again.');
 
-  const linked = await c.env.DB.prepare('SELECT * FROM users WHERE google_sub = ?').bind(profile.sub).first<UserRow & { blocked: number }>();
+  /* One Google account can have a customer, shop and rider account (one per role). */
+  const requestedRole = cleanText(b.role, 12);
+  const role = requestedRole === 'customer' || requestedRole === 'shop' || requestedRole === 'rider' ? requestedRole : null;
+  const linked = role
+    ? await c.env.DB.prepare('SELECT * FROM users WHERE google_sub = ? AND role = ?').bind(profile.sub, role).first<UserRow & { blocked: number }>()
+    : await c.env.DB.prepare("SELECT * FROM users WHERE google_sub = ? ORDER BY CASE role WHEN 'customer' THEN 0 ELSE 1 END, created_at ASC LIMIT 1").bind(profile.sub).first<UserRow & { blocked: number }>();
   if (linked) {
     if (linked.blocked) throw new HttpError(403, 'ACCOUNT_BLOCKED', 'This account is blocked. Contact support.');
     await setSession(c, linked.id);
@@ -369,7 +374,9 @@ app.post('/api/auth/google', async (c) => {
   /* Legacy rows created before the direct Google check store the Supabase user id (a UUID).
      Relink them to the verified Google subject so the same account keeps working. */
   const legacy = profile.email
-    ? await c.env.DB.prepare('SELECT * FROM users WHERE lower(email) = lower(?)').bind(profile.email).first<UserRow & { blocked: number }>()
+    ? (role
+        ? await c.env.DB.prepare('SELECT * FROM users WHERE lower(email) = lower(?) AND role = ?').bind(profile.email, role).first<UserRow & { blocked: number }>()
+        : await c.env.DB.prepare('SELECT * FROM users WHERE lower(email) = lower(?) ORDER BY created_at ASC LIMIT 1').bind(profile.email).first<UserRow & { blocked: number }>())
     : null;
   if (legacy && !legacy.blocked && legacy.google_sub && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(legacy.google_sub)) {
     await c.env.DB.prepare('UPDATE users SET google_sub = ?, picture = COALESCE(picture, ?) WHERE id = ?')
@@ -384,9 +391,9 @@ app.post('/api/auth/google', async (c) => {
   await c.env.DB.prepare('DELETE FROM oauth_pending WHERE expires_at < ?').bind(now).run();
   const token = randomToken(32);
   await c.env.DB.prepare(
-    `INSERT INTO oauth_pending (token_hash, google_sub, email, name, picture, expires_at, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`,
-  ).bind(await sha256Hex(token), profile.sub, profile.email, profile.name, profile.picture ?? null, now + 10 * 60 * 1000, now).run();
+    `INSERT INTO oauth_pending (token_hash, google_sub, email, name, picture, role, expires_at, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?)`,
+  ).bind(await sha256Hex(token), profile.sub, profile.email, profile.name, profile.picture ?? null, role, now + 10 * 60 * 1000, now).run();
   return c.json({
     needsProfile: true,
     pendingToken: token,
@@ -403,22 +410,24 @@ app.post('/api/auth/google/complete', async (c) => {
 
   const role = cleanText(b.role, 12);
   if (role !== 'customer' && role !== 'shop' && role !== 'rider') throw bad('BAD_ROLE', 'Choose Customer, Wine shop or Driver.');
+  if (pending.role && pending.role !== role) throw bad('BAD_ROLE', 'Restart Google login from this app and try again.');
   const name = cleanText(b.name, 60) || pending.name;
   if (name.length < 2) throw bad('BAD_NAME', 'Please enter your full name.');
   const phone = cleanText(b.phone, 14);
   if (!validPhone(phone)) throw bad('BAD_PHONE', 'Enter a valid 10-digit mobile number. Mobile number is mandatory.');
 
   // Never link an existing account by mobile number alone. The number is not verified.
-  const existingPhone = await c.env.DB.prepare('SELECT id, role, blocked FROM users WHERE phone = ?').bind(phone).first<{ id: string; role: string; blocked: number }>();
+  // Checks are per role: the same person can have a customer, shop and rider account.
+  const existingPhone = await c.env.DB.prepare('SELECT id, role, blocked FROM users WHERE phone = ? AND role = ?').bind(phone, role).first<{ id: string; role: string; blocked: number }>();
   if (existingPhone) {
     if (existingPhone.blocked) throw new HttpError(403, 'ACCOUNT_BLOCKED', 'This account is blocked. Contact support.');
     const label = existingPhone.role === 'shop' ? 'wine shop' : existingPhone.role === 'customer' ? 'customer' : existingPhone.role === 'rider' ? 'driver' : 'admin';
     throw new HttpError(409, 'PHONE_EXISTS', `This mobile number is already registered with a ${label} account. Log in with the Google account linked to it.`);
   }
-  const existingGoogle = await c.env.DB.prepare('SELECT id FROM users WHERE google_sub = ?').bind(pending.google_sub).first();
-  if (existingGoogle) throw new HttpError(409, 'GOOGLE_EXISTS', 'This Google account is already registered. Tap Google login again.');
-  const existingEmail = await c.env.DB.prepare('SELECT id FROM users WHERE lower(email) = lower(?)').bind(pending.email).first();
-  if (existingEmail) throw new HttpError(409, 'EMAIL_EXISTS', 'This Google email is already linked to another account.');
+  const existingGoogle = await c.env.DB.prepare('SELECT id FROM users WHERE google_sub = ? AND role = ?').bind(pending.google_sub, role).first();
+  if (existingGoogle) throw new HttpError(409, 'GOOGLE_EXISTS', 'This Google account is already registered for this app. Tap Google login again.');
+  const existingEmail = await c.env.DB.prepare('SELECT id FROM users WHERE lower(email) = lower(?) AND role = ?').bind(pending.email, role).first();
+  if (existingEmail) throw new HttpError(409, 'EMAIL_EXISTS', 'This Google email is already linked to a ' + role + ' account.');
 
   const stateCode = 'AP';
   const rules = await readRules(c.env, stateCode);
@@ -463,10 +472,11 @@ app.post('/api/auth/google/complete', async (c) => {
     await c.env.DB.batch(statements);
   } catch (error) {
     const text = String(error);
-    if (/idx_users_email|users_email_key/i.test(text)) {
-      throw new HttpError(409, 'EMAIL_EXISTS', 'This Google email is already linked to another account.');
+    if (/idx_users_role_email|users_email_key/i.test(text)) {
+      throw new HttpError(409, 'EMAIL_EXISTS', 'This Google email is already linked to a ' + role + ' account.');
     }
-    if (/duplicate key|unique|constraint/i.test(text)) throw new HttpError(409, 'PHONE_EXISTS', 'This mobile number is already registered. Please log in.');
+    if (/idx_users_role_google_sub/i.test(text)) throw new HttpError(409, 'GOOGLE_EXISTS', 'This Google account is already registered for this app. Tap Google login again.');
+    if (/duplicate key|unique|constraint/i.test(text)) throw new HttpError(409, 'PHONE_EXISTS', 'This mobile number is already registered for this app. Please log in.');
     throw error;
   }
 
@@ -1462,14 +1472,28 @@ app.patch('/api/admin/users/:id/block', requireAuth, async (c) => {
   const admin = needRole(c, ['admin']);
   const id = c.req.param('id');
   if (id === admin.id) throw bad('NOT_ALLOWED', 'You cannot block your own admin account.');
-  const user = await c.env.DB.prepare('SELECT id, role FROM users WHERE id = ?').bind(id).first<{ id: string; role: string }>();
+  const user = await c.env.DB.prepare('SELECT id, role, email, google_sub FROM users WHERE id = ?').bind(id)
+    .first<{ id: string; role: string; email: string | null; google_sub: string | null }>();
   if (!user) throw new HttpError(404, 'NOT_FOUND', 'User not found.');
   if (user.role === 'admin') throw bad('NOT_ALLOWED', 'Admin accounts cannot be blocked from here.');
   const b = await body(c);
   const blocked = b.blocked ? 1 : 0;
+  // Block the whole person: every role account with the same email or Google account.
+  const targets = new Set<string>([id]);
+  if (user.email) {
+    const rows = await c.env.DB.prepare("SELECT id FROM users WHERE lower(email) = lower(?) AND role <> 'admin'").bind(user.email).all<{ id: string }>();
+    for (const r of rows.results ?? []) targets.add(r.id);
+  }
+  if (user.google_sub) {
+    const rows = await c.env.DB.prepare("SELECT id FROM users WHERE google_sub = ? AND role <> 'admin'").bind(user.google_sub).all<{ id: string }>();
+    for (const r of rows.results ?? []) targets.add(r.id);
+  }
+  targets.delete(admin.id);
+  const targetIds = Array.from(targets);
+  const placeholders = targetIds.map(() => '?').join(',');
   await c.env.DB.batch([
-    c.env.DB.prepare('UPDATE users SET blocked = ? WHERE id = ?').bind(blocked, id),
-    c.env.DB.prepare('DELETE FROM sessions WHERE user_id = ?').bind(id),
+    c.env.DB.prepare(`UPDATE users SET blocked = ? WHERE id IN (${placeholders})`).bind(blocked, ...targetIds),
+    c.env.DB.prepare(`DELETE FROM sessions WHERE user_id IN (${placeholders})`).bind(...targetIds),
   ]);
   return c.json({ ok: true });
 });

@@ -28,7 +28,7 @@ interface AuthState {
   user: User | null;
   loading: boolean;
   login: (phone: string, password: string) => Promise<User>;
-  startGoogle: (credential: string) => Promise<GoogleStartResponse>;
+  startGoogle: (credential: string, role?: 'customer' | 'shop' | 'rider') => Promise<GoogleStartResponse>;
   completeGoogle: (payload: GoogleCompletePayload) => Promise<User>;
   acceptTerms: () => Promise<User>;
   logout: () => Promise<void>;
@@ -67,8 +67,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
-  const startGoogle = useCallback(async (credential: string) => {
-    const res = await api<GoogleStartResponse>('/api/auth/google', { method: 'POST', body: { credential } });
+  const startGoogle = useCallback(async (credential: string, role?: 'customer' | 'shop' | 'rider') => {
+    const res = await api<GoogleStartResponse>('/api/auth/google', { method: 'POST', body: role ? { credential, role } : { credential } });
     if (res.user) setUser(res.user);
     return res;
   }, []);

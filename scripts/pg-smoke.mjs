@@ -60,6 +60,17 @@ const mock = http.createServer((req, res) => {
         }));
         return;
       }
+      if (body.id_token === 'valid-google-token-multi') {
+        res.end(JSON.stringify({
+          access_token: 'mock-access-multi',
+          user: {
+            id: 'sb-multi-1',
+            email: 'multi.person@example.com',
+            user_metadata: { full_name: 'Multi Person' },
+          },
+        }));
+        return;
+      }
       res.end(JSON.stringify({
         access_token: 'mock-access',
         user: {
@@ -178,6 +189,63 @@ try {
     assert('Google signup does not auto-link an existing phone account', linkDone.status === 409 && linkDone.data?.error === 'PHONE_EXISTS' && Boolean(linkDone.data?.message), `${linkDone.status} ${JSON.stringify(linkDone.data)}`);
     const linkMe = await linkClient.req('/api/auth/me');
     assert('failed phone link does not create a session', linkMe.status === 401, `${linkMe.status}`);
+
+    // Same Google account, email and mobile number can sign up for all three apps (one account per role).
+    const multiCustomer = client();
+    const mcStart = await multiCustomer.req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-multi', role: 'customer' } });
+    const mcDone = await multiCustomer.req('/api/auth/google/complete', {
+      method: 'POST',
+      body: { pendingToken: mcStart.data?.pendingToken, role: 'customer', name: 'Multi Person', phone: '9111100001', acceptedTerms: true, ageConfirmed: true, dob: '1995-01-01' },
+    });
+    assert('same person signs up as customer', mcDone.status === 200 && mcDone.data?.user?.role === 'customer', `${mcDone.status} ${JSON.stringify(mcDone.data)}`);
+
+    const multiRider = client();
+    const mrStart = await multiRider.req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-multi', role: 'rider' } });
+    assert('same Google account needs rider signup after customer signup', mrStart.status === 200 && mrStart.data?.needsProfile === true, JSON.stringify(mrStart.data));
+    const mrDone = await multiRider.req('/api/auth/google/complete', {
+      method: 'POST',
+      body: {
+        pendingToken: mrStart.data?.pendingToken, role: 'rider', name: 'Multi Person', phone: '9111100001',
+        vehicleType: 'Bike', vehicleNo: 'TS09 MM 1111', dlNo: 'DL-TS-2026-22222',
+        photoUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/rider/multi.jpg',
+        dlPhotoUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/dl/multi.jpg',
+        acceptedTerms: true, ageConfirmed: true,
+      },
+    });
+    assert('same email + mobile signs up as rider', mrDone.status === 200 && mrDone.data?.user?.role === 'rider' && mrDone.data.user.id !== mcDone.data.user.id, `${mrDone.status} ${JSON.stringify(mrDone.data)}`);
+
+    const multiShop = client();
+    const msStart = await multiShop.req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-multi', role: 'shop' } });
+    const msDone = await multiShop.req('/api/auth/google/complete', {
+      method: 'POST',
+      body: {
+        pendingToken: msStart.data?.pendingToken, role: 'shop', name: 'Multi Person', phone: '9111100001',
+        shopName: 'Multi Wines', licenceNo: 'TS-EXC-MULTI-1', area: 'Madhapur', address: 'Plot 11, Multi Road, Madhapur',
+        lat: 17.446, lng: 78.387,
+        photoUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/shop/multi.jpg',
+        licencePhotoUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/licence/multi.jpg',
+        acceptedTerms: true, ageConfirmed: true,
+      },
+    });
+    assert('same email + mobile signs up as shop', msDone.status === 200 && msDone.data?.user?.role === 'shop' && msDone.data.user.id !== mrDone.data.user.id, `${msDone.status} ${JSON.stringify(msDone.data)}`);
+
+    const mcAgain = await client().req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-multi', role: 'customer' } });
+    const mrAgain = await client().req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-multi', role: 'rider' } });
+    assert('each app logs in to its own role account', mcAgain.status === 200 && mcAgain.data?.user?.id === mcDone.data.user.id && mrAgain.status === 200 && mrAgain.data?.user?.id === mrDone.data.user.id, `${JSON.stringify(mcAgain.data)} | ${JSON.stringify(mrAgain.data)}`);
+
+    const dupCustomer = client();
+    const dcStart = await dupCustomer.req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-link', role: 'customer' } });
+    const dcDone = await dupCustomer.req('/api/auth/google/complete', {
+      method: 'POST',
+      body: { pendingToken: dcStart.data?.pendingToken, role: 'customer', name: 'Multi Person', phone: '9111100001', acceptedTerms: true, ageConfirmed: true, dob: '1995-01-01' },
+    });
+    assert('same mobile in the same role is still rejected', dcDone.status === 409 && dcDone.data?.error === 'PHONE_EXISTS', `${dcDone.status} ${JSON.stringify(dcDone.data)}`);
+
+    const multiAdmin = client();
+    await multiAdmin.req('/api/auth/login', { method: 'POST', body: { phone: '9000000009', password: 'demo1234' } });
+    const blockedRes = await multiAdmin.req(`/api/admin/users/${encodeURIComponent(mcDone.data.user.id)}/block`, { method: 'PATCH', body: { blocked: true } });
+    const blockedRiderLogin = await client().req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-multi', role: 'rider' } });
+    assert('blocking one role blocks the same person in every app', blockedRes.status === 200 && blockedRiderLogin.status === 403 && blockedRiderLogin.data?.error === 'ACCOUNT_BLOCKED', `${blockedRes.status}/${blockedRiderLogin.status}`);
 
     const addr = await cust.req('/api/addresses', { method: 'POST', body: { label: 'Home', line: 'Flat 1, Test Street, Madhapur', landmark: 'Metro', lat: 17.448, lng: 78.391 } });
     assert('customer adds address', addr.status === 200 && addr.data.addresses.length === 1 && addr.data.addresses[0].isDefault === true, JSON.stringify(addr.data));

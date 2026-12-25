@@ -194,14 +194,16 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
 
   useEffect(() => {
     if (!user) return;
-    navigate(ROLE_HOME[user.role], { replace: true });
-  }, [user, navigate]);
+    // Each app has its own role account. A user signed in to another app can sign in here with Google.
+    if (user.role === 'admin') { navigate('/admin', { replace: true }); return; }
+    if (user.role === appRole) navigate(ROLE_HOME[user.role], { replace: true });
+  }, [user, navigate, appRole]);
 
   const handleGoogleCredential = useCallback(async (credential: string) => {
     setError('');
     setBusy(true);
     try {
-      const res = await startGoogle(credential);
+      const res = await startGoogle(credential, appRole);
       if (res.user) {
         show(`Welcome back, ${res.user.name}.`, 'success');
         return;
@@ -217,7 +219,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
     } finally {
       setBusy(false);
     }
-  }, [startGoogle, show]);
+  }, [startGoogle, show, appRole]);
 
   const handleGoogleError = useCallback((message: string) => setError(message), []);
 

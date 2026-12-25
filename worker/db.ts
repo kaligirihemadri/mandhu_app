@@ -24,7 +24,7 @@ const TABLES = [
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS users (
-    id TEXT PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL UNIQUE,
+    id TEXT PRIMARY KEY, name TEXT NOT NULL, phone TEXT NOT NULL,
     role TEXT NOT NULL DEFAULT 'customer' CHECK(role IN ('customer','shop','rider','admin')),
     dob TEXT, state_code TEXT NOT NULL DEFAULT 'AP',
     password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
@@ -33,7 +33,13 @@ export const SCHEMA = [
     blocked INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL
   )`,
   `ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version TEXT`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (lower(email)) WHERE email IS NOT NULL`,
+  // One Google account, email and mobile number can be used once per role (customer, shop, rider).
+  `ALTER TABLE users DROP CONSTRAINT IF EXISTS users_phone_key`,
+  `DROP INDEX IF EXISTS idx_users_google_sub`,
+  `DROP INDEX IF EXISTS idx_users_email`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_role_phone ON users(role, phone)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_role_google_sub ON users(role, google_sub) WHERE google_sub IS NOT NULL`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_role_email ON users(role, lower(email)) WHERE email IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
@@ -66,8 +72,9 @@ export const SCHEMA = [
   `ALTER TABLE riders ADD COLUMN IF NOT EXISTS dl_photo_url TEXT`,
   `CREATE TABLE IF NOT EXISTS oauth_pending (
     token_hash TEXT PRIMARY KEY, google_sub TEXT NOT NULL, email TEXT NOT NULL,
-    name TEXT NOT NULL, picture TEXT, expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
+    name TEXT NOT NULL, picture TEXT, role TEXT, expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
   )`,
+  `ALTER TABLE oauth_pending ADD COLUMN IF NOT EXISTS role TEXT`,
   `CREATE TABLE IF NOT EXISTS brands (
     id TEXT PRIMARY KEY, name TEXT NOT NULL, category TEXT NOT NULL,
     approved INTEGER NOT NULL DEFAULT 1, created_at BIGINT NOT NULL
@@ -125,7 +132,6 @@ export const SCHEMA = [
     category TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'OPEN', created_at BIGINT NOT NULL
   )`,
-  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL`,
   `CREATE OR REPLACE FUNCTION trg_restock_fn() RETURNS trigger AS $$
    BEGIN
      UPDATE products
