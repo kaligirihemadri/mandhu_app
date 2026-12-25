@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import { useLocation } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 import { Download, Share, Smartphone, X } from 'lucide-react';
 import type { AppRole } from '../../shared/types';
 import { useAuth } from '../lib/auth';
@@ -41,6 +41,7 @@ export function InstallBanner({ onLogin = false, appRole }: { onLogin?: boolean;
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-extrabold leading-tight">Install {meta.shortName}</p>
           <p className="mt-0.5 text-[11px] leading-snug text-muted">Add it to your home screen for quick access.</p>
+          <Link to="/apps" className="mt-0.5 inline-block text-[11px] font-extrabold text-brand underline underline-offset-2">Get all three apps</Link>
         </div>
         <button type="button" onClick={install} className="btn-primary !min-h-10 shrink-0 px-3 text-xs">
           {installable ? <Download size={14} /> : <Share size={14} />} Install
