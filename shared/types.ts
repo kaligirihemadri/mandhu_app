@@ -284,6 +284,7 @@ export interface RiderOverview {
     vehicleNo: string;
     vehicleType?: string | null;
     photoUrl?: string | null;
+    dlPhotoUrl?: string | null;
     isOnline: boolean;
     status: 'PENDING' | 'APPROVED' | 'BLOCKED';
     lat: number | null;
@@ -324,6 +325,7 @@ export interface AdminOverview {
     vehicleNo: string;
     dlNo: string;
     photoUrl?: string | null;
+    dlPhotoUrl?: string | null;
     isOnline: boolean;
     status: 'PENDING' | 'APPROVED' | 'BLOCKED';
     lat: number | null;

@@ -12,7 +12,7 @@ export function AppsPage() {
     <div className="min-h-dvh bg-page">
       <header className="glass sticky top-0 z-20 border-b border-line">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4">
-          <Link to="/apps" aria-label="BottleRoute apps"><Logo compact /></Link>
+          <Link to="/apps" aria-label="Rapid Mandhu apps"><Logo compact /></Link>
           <Link to="/customer" className="btn-secondary !min-h-10 px-3 text-xs">Log in <ArrowRight size={14} /></Link>
         </div>
       </header>
@@ -20,7 +20,7 @@ export function AppsPage() {
       <main className="mx-auto max-w-5xl px-4 py-7 sm:py-10">
         <div className="text-center">
           <span className="badge bg-brand-soft text-brand"><Download size={13} /> Separate apps for each role</span>
-          <h1 className="mt-3 font-display text-[32px] font-extrabold leading-tight sm:text-[42px]">Get the BottleRoute apps</h1>
+          <h1 className="mt-3 font-display text-[32px] font-extrabold leading-tight sm:text-[42px]">Get the Rapid Mandhu apps</h1>
           <p className="mx-auto mt-2 max-w-2xl text-sm leading-relaxed text-muted sm:text-[15px]">
             Each role has its own app, icon and link. Customer app for ordering, shop app for wine shops, and driver app for delivery. No Play Store or App Store needed.
           </p>

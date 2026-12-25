@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { ArrowLeft, BadgeCheck, Clock, MapPin, ShoppingBag, Star, StoreIcon, TriangleAlert } from 'lucide-react';
 import type { HomeData } from '../../shared/types';
-import { CATEGORIES, money } from '../../shared/types';
+import { CATEGORIES } from '../../shared/types';
 import { formatKm } from '../../shared/geo';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';

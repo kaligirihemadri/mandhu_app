@@ -2,7 +2,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
   BadgeCheck, Banknote, Check, ClipboardList, Clock, Eye, EyeOff, Minus, Package, Pencil, Phone,
-  Plus, RefreshCw, Search, ShieldAlert, ShoppingBag, Store, TriangleAlert, Wallet, X,
+  Plus, RefreshCw, Search, ShieldAlert, ShoppingBag, TriangleAlert, Wallet, X,
 } from 'lucide-react';
 import type { Category, Order, OrderStatus, Product, ShopOverview } from '../../shared/types';
 import { CATEGORIES, STATUS_LABELS, categoryInfo, money } from '../../shared/types';
@@ -298,14 +298,18 @@ function ProductFormModal({
     if (newBrandName.trim().length < 2) { show('Enter the brand name.', 'warning'); return; }
     setBusy(true);
     try {
-      const res = await api<{ brand: { id: string; name: string; category: Category; approved: boolean } }>('/api/shop/brands', {
+      const res = await api<{ brand: { id: string; name: string; category: Category; approved: boolean }; pending: boolean }>('/api/shop/brands', {
         method: 'POST',
         body: { name: newBrandName.trim(), category: newBrandCategory },
       });
-      setAddedBrands((prev) => (prev.some((b) => b.id === res.brand.id) ? prev : [...prev, res.brand]));
-      setBrandId(res.brand.id);
       setNewBrandName('');
       setRequestBrand(false);
+      if (res.pending) {
+        show('Brand sent for admin approval. You can add bottles after approval.', 'info');
+        return;
+      }
+      setAddedBrands((prev) => (prev.some((b) => b.id === res.brand.id) ? prev : [...prev, res.brand]));
+      setBrandId(res.brand.id);
       show('Brand added. You can add it now.', 'success');
     } catch (e: any) {
       show(e?.message ?? 'Could not add the brand.', 'error');
@@ -321,7 +325,7 @@ function ProductFormModal({
       open
       onClose={onClose}
       title={requestBrand ? 'Add a new brand' : mode === 'add' ? 'Add a bottle' : 'Edit bottle'}
-      subtitle={requestBrand ? 'Add a new brand. It goes live right away.' : mode === 'add' ? 'Add size, MRP, selling price and stock.' : `${product?.brandName} · ${product?.sizeMl} ml`}
+      subtitle={requestBrand ? 'Add a new brand. Admin must approve it before you can add bottles.' : mode === 'add' ? 'Add size, MRP, selling price and stock.' : `${product?.brandName} · ${product?.sizeMl} ml`}
     >
       {requestBrand ? (
         <div className="space-y-4">
@@ -555,8 +559,8 @@ export function ShopPanel() {
   const knownPlaced = useRef<Set<string> | null>(null);
 
   useEffect(() => {
-    document.title = 'BottleRoute — Drinks at your door';
-    return () => { document.title = 'BottleRoute — Drinks at your door'; };
+    document.title = 'Rapid Mandhu — Drinks at your door';
+    return () => { document.title = 'Rapid Mandhu — Drinks at your door'; };
   }, []);
 
   useEffect(() => {
@@ -572,7 +576,7 @@ export function ShopPanel() {
       }
     }
     knownPlaced.current = ids;
-    document.title = placed.length > 0 ? `(${placed.length}) New order · BottleRoute` : 'BottleRoute — Drinks at your door';
+    document.title = placed.length > 0 ? `(${placed.length}) New order · Rapid Mandhu` : 'Rapid Mandhu — Drinks at your door';
   }, [data, show]);
 
   const act = async (id: string, action: string, extra?: Record<string, unknown>) => {

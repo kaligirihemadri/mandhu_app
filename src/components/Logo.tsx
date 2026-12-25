@@ -14,11 +14,11 @@ export function BrandMark({ size = 40 }: { size?: number }) {
 
 export function Logo({ light = false, compact = false, to = '/' }: { light?: boolean; compact?: boolean; to?: string }) {
   return (
-    <Link to={to} className="inline-flex items-center gap-2.5" aria-label="BottleRoute home">
+    <Link to={to} className="inline-flex items-center gap-2.5" aria-label="Rapid Mandhu home">
       <BrandMark size={compact ? 36 : 42} />
       <span className="leading-none">
         <span className={`block font-display text-[22px] font-extrabold tracking-tight ${light ? 'text-white' : 'text-ink'}`}>
-          Bottle<span className={light ? 'text-[#ffb18f]' : 'text-brand'}>Route</span>
+          Rapid <span className={light ? 'text-[#ffb18f]' : 'text-brand'}>Mandhu</span>
         </span>
         {!compact && (
           <span className={`mt-1 block text-[10px] font-bold uppercase tracking-[0.16em] ${light ? 'text-white/60' : 'text-muted'}`}>

@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import {
-  AlertTriangle, ArrowRight, BadgeCheck, Banknote, Bike, Check, CheckCircle2, ChevronRight, Clock,
-  ExternalLink, KeyRound, LockKeyhole, MapPin, Navigation, Phone, Play, RefreshCw, ShieldAlert,
+  AlertTriangle, ArrowRight, BadgeCheck, Banknote, Bike, Check, CheckCircle2, Clock,
+  LockKeyhole, MapPin, Navigation, Phone, Play, RefreshCw, ShieldAlert,
   Square, Store, TriangleAlert, Wallet, X,
 } from 'lucide-react';
 import type { Order, RiderOverview } from '../../shared/types';
-import { STATUS_HINTS, money } from '../../shared/types';
+import { money } from '../../shared/types';
 import { formatKm, interpolate } from '../../shared/geo';
 import { useAuth } from '../lib/auth';
 import { useAuthConfig } from '../lib/config';
@@ -14,7 +14,7 @@ import { usePoll } from '../lib/hooks';
 import { api } from '../lib/api';
 import { browserNotify, playChime } from '../lib/sound';
 import { useToast } from '../lib/toast';
-import { formatDateTime, formatTime, initials, shortId, statusTone } from '../lib/format';
+import { formatDateTime, formatTime, initials, shortId } from '../lib/format';
 import { AppShell } from '../components/AppShell';
 import { MapView } from '../components/MapView';
 import { Modal } from '../components/Modal';
@@ -364,7 +364,7 @@ function RiderEarningsTab({ data }: { data: RiderOverview }) {
           <div className="mt-3 space-y-2.5 text-sm">
             <div className="flex items-center justify-between rounded-2xl bg-page/70 px-3.5 py-3"><span className="text-muted">Cash collected from customers</span><span className="font-extrabold">{money(e.cashCollected)}</span></div>
             <div className="flex items-center justify-between rounded-2xl bg-warn-soft px-3.5 py-3 text-warn"><span className="font-semibold">Give to shops (their 90% share)</span><span className="font-extrabold">−{money(e.shopDue)}</span></div>
-            <div className="flex items-center justify-between rounded-2xl bg-warn-soft px-3.5 py-3 text-warn"><span className="font-semibold">Give to BottleRoute (fee + commission)</span><span className="font-extrabold">−{money(e.platformDue)}</span></div>
+            <div className="flex items-center justify-between rounded-2xl bg-warn-soft px-3.5 py-3 text-warn"><span className="font-semibold">Give to Rapid Mandhu (fee + commission)</span><span className="font-extrabold">−{money(e.platformDue)}</span></div>
             <div className="flex items-center justify-between rounded-2xl bg-success-soft px-3.5 py-3 text-success"><span className="font-bold">You keep (delivery fees)</span><span className="font-display text-xl font-extrabold">{money(e.todayFees)}</span></div>
           </div>
           <p className="mt-3 text-[11px] leading-relaxed text-muted">Settlement is recorded in the order ledger.</p>
@@ -561,7 +561,7 @@ export function RiderPanel() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [allowPreview, simulate, activeOrder?.id, activeOrder?.status, activeOrder?.shopLat, activeOrder?.shopLng, activeOrder?.dropLat, activeOrder?.dropLng, riderOnline, show]);
 
-  useEffect(() => () => { document.title = 'BottleRoute — Drinks at your door'; }, []);
+  useEffect(() => () => { document.title = 'Rapid Mandhu — Drinks at your door'; }, []);
 
   const toggleOnline = async (next: boolean) => {
     setToggling(true);
@@ -712,8 +712,8 @@ export function RiderPanel() {
           </div>
           <div className="flex items-center gap-3 rounded-2xl bg-page/70 px-3.5 py-2.5">
             <span className={`badge ${r.isOnline ? 'bg-success-soft text-success' : 'bg-white text-muted'}`}>{r.isOnline ? '● Online' : 'Offline'}</span>
-            <ToggleSwitch checked={r.isOnline} onChange={toggleOnline} disabled={toggling} label="Go online for delivery jobs" />
-            <span className="hidden text-xs font-bold sm:block">{r.isOnline ? 'Ready for jobs' : 'Go online'}</span>
+            <ToggleSwitch checked={r.isOnline} onChange={toggleOnline} disabled={toggling || Boolean(activeOrder)} label="Go online for delivery jobs" />
+            <span className="hidden text-xs font-bold sm:block">{activeOrder && r.isOnline ? 'Stay online till the trip ends' : r.isOnline ? 'Ready for jobs' : 'Go online'}</span>
           </div>
         </div>
 
@@ -727,7 +727,7 @@ export function RiderPanel() {
                 <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-xl bg-white/70">{wakeActive ? <CheckCircle2 size={18} /> : <TriangleAlert size={18} />}</span>
                 <span className="min-w-[220px] flex-1 text-xs sm:text-sm">
                   {wakeActive
-                    ? 'Screen wake lock is on. Keep the BottleRoute tab open and in front. If you lock the phone or switch apps, live location can pause.'
+                    ? 'Screen wake lock is on. Keep the Rapid Mandhu tab open and in front. If you lock the phone or switch apps, live location can pause.'
                     : wakeSupported
                       ? 'Keep this screen on during the trip. Without wake lock, locking the phone or switching apps can pause live location.'
                       : 'This browser cannot lock the screen. Keep the screen on and the app open during the trip, or location can pause.'}

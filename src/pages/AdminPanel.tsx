@@ -116,6 +116,9 @@ export function AdminPanel() {
   const cancelOrder = (id: string) =>
     run(`order-${id}`, () => api(`/api/admin/orders/${id}/cancel`, { method: 'POST', body: { reason: 'Cancelled by admin' } }), 'Order cancelled.');
 
+  const settleOrder = (id: string, settled = true) =>
+    run(`settle-${id}`, () => api(`/api/admin/orders/${id}/settle`, { method: 'POST', body: { settled } }), settled ? 'Order marked as settled.' : 'Settlement undone.');
+
   const saveRules = async () => {
     if (!rulesForm) return;
     setBusy('rules');
@@ -229,7 +232,7 @@ export function AdminPanel() {
         <header className="glass sticky top-0 z-20 hidden h-[72px] items-center justify-between gap-4 border-b border-line px-8 lg:flex">
           <div className="min-w-0">
             <h1 className="truncate font-display text-[22px] font-bold leading-tight">{TABS.find((t) => t.id === tab)?.label}</h1>
-            <p className="truncate text-[13px] text-muted">BottleRoute admin · shops, riders, orders and state rules</p>
+            <p className="truncate text-[13px] text-muted">Rapid Mandhu admin · shops, riders, orders and state rules</p>
           </div>
           <button onClick={() => void load()} disabled={loading} className="btn-secondary !min-h-10 px-3 text-xs">
             {loading ? <Spinner className="h-4 w-4" /> : <RefreshCw size={14} />} Refresh
@@ -409,6 +412,9 @@ export function AdminPanel() {
                               </div>
                               <p className="mt-0.5 text-xs text-muted">+91 {r.phone} · {r.deliveries} deliveries</p>
                               <p className="text-xs text-muted">Vehicle: <span className="font-semibold text-ink">{r.vehicleNo}</span> · DL: <span className="font-semibold text-ink">{r.dlNo}</span></p>
+                              {r.dlPhotoUrl && (
+                                <a href={r.dlPhotoUrl} target="_blank" rel="noreferrer" className="text-xs font-bold text-brand underline underline-offset-2">View driving licence photo</a>
+                              )}
                               {r.lat !== null && r.lng !== null && (
                                 <a href={`https://www.google.com/maps?q=${r.lat},${r.lng}`} target="_blank" rel="noreferrer" className="mt-1 inline-block text-xs font-bold text-brand underline underline-offset-2">Open last location</a>
                               )}
@@ -538,6 +544,20 @@ export function AdminPanel() {
                                 <button disabled={busy !== null} onClick={() => cancelOrder(o.id)} className="btn-danger !min-h-9 px-3 text-xs">
                                   {busy === `order-${o.id}` ? <Spinner className="h-4 w-4" /> : <X size={14} />} Cancel
                                 </button>
+                              )}
+                              {o.status === 'DELIVERED' && (
+                                <>
+                                  <span className={`badge ${o.settled ? 'bg-success-soft text-success' : 'bg-warn-soft text-warn'}`}>{o.settled ? 'Settled' : 'Not settled'}</span>
+                                  {o.settled ? (
+                                    <button disabled={busy !== null} onClick={() => settleOrder(o.id, false)} className="btn-secondary !min-h-9 px-3 text-xs">
+                                      {busy === `settle-${o.id}` ? <Spinner className="h-4 w-4" /> : <X size={14} />} Undo settled
+                                    </button>
+                                  ) : (
+                                    <button disabled={busy !== null} onClick={() => settleOrder(o.id, true)} className="btn-secondary !min-h-9 px-3 text-xs">
+                                      {busy === `settle-${o.id}` ? <Spinner className="h-4 w-4" /> : <BadgeCheck size={14} />} Mark settled
+                                    </button>
+                                  )}
+                                </>
                               )}
                             </div>
                           </div>

@@ -7,7 +7,7 @@ BottleRoute uses:
 - **Vercel** or **Render** to run the Node server and the React app.
 - **Cloudinary** for shop, licence and rider photo uploads.
 
-Phone + password login stays only for drivers and the admin panel. Customers and shops use Google.
+Customers, wine shops and drivers all log in with **Continue with Google**. First-time users add their mobile number (mandatory, no OTP), role details, documents and accept the user agreement. Only the admin panel uses phone + password.
 
 ---
 

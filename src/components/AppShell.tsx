@@ -226,7 +226,7 @@ export function AppShell({
   );
 }
 
-export function FullScreenLoader({ label = 'Loading BottleRoute…' }: { label?: string }) {
+export function FullScreenLoader({ label = 'Loading Rapid Mandhu…' }: { label?: string }) {
   return (
     <div className="flex min-h-dvh flex-col items-center justify-center gap-4 bg-page">
       <BrandMark size={56} />

@@ -124,21 +124,16 @@ try {
       console.log('INFO  ADMIN_PHONE / ADMIN_PASSWORD not set; admin database check skipped');
     }
 
-    // Real Cloudinary signature for a new shop sign-up upload (no file is uploaded here).
+    // Upload signing needs a signed-in user or a Google signup session (no file is uploaded here).
     if (cfg.data.uploadsConfigured) {
-      const guest = client();
-      const token = await guest.req('/api/uploads/signup-token', { method: 'POST', body: { role: 'shop' } });
-      const sign = await guest.req('/api/uploads/sign', { method: 'POST', body: { kind: 'shop', signupToken: token.data?.token } });
-      const reuse = await guest.req('/api/uploads/sign', { method: 'POST', body: { kind: 'shop', signupToken: token.data?.token } });
-      assert('upload signature works with real Cloudinary keys and token is single-use',
-        sign.status === 200 && Boolean(sign.data?.signature) && sign.data?.apiKey && reuse.status === 401,
-        `sign=${sign.status} reuse=${reuse.status}`);
+      const sign = await client().req('/api/uploads/sign', { method: 'POST', body: { kind: 'shop' } });
+      assert('upload signature rejects guests without a Google signup session', sign.status === 401, `sign=${sign.status}`);
     } else {
       console.log('INFO  Cloudinary keys not set; upload signature check skipped');
     }
 
     // Real Google ID token exchange needs a signed-in Google account (done in the browser).
-    console.log('INFO  real Google login: sign in with the Google button at /customer (or /shop/register) on the preview URL');
+    console.log('INFO  real Google login: sign in with the Google button at /customer, /shop/register or /rider/register on the preview URL');
   }
   child.kill('SIGTERM');
 } catch (error) {

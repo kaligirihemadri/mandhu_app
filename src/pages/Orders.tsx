@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, Clock, PackageCheck, ReceiptText } from 'lucide-react';
+import { ArrowRight, PackageCheck, ReceiptText } from 'lucide-react';
 import type { Order } from '../../shared/types';
 import { ACTIVE_STATUSES, STATUS_LABELS, money } from '../../shared/types';
 import { useAuth } from '../lib/auth';

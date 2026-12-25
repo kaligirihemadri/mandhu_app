@@ -52,10 +52,12 @@ export async function signCloudinaryUpload(config: CloudinaryConfig, folder: str
   };
 }
 
-/** Only Cloudinary-hosted photos are accepted for shop, licence and rider images. */
-export function isCloudinaryImageUrl(value: unknown): value is string {
+/** Only photos from our Cloudinary cloud are accepted for shop, licence and rider images. */
+export function isCloudinaryImageUrl(value: unknown, cloudName?: string): value is string {
   if (typeof value !== 'string') return false;
   const url = value.trim();
   if (url.length < 20 || url.length > 600) return false;
-  return /^https:\/\/res\.cloudinary\.com\/[a-z0-9_-]+\/image\/upload\/[^\s]+$/i.test(url);
+  const match = /^https:\/\/res\.cloudinary\.com\/([a-z0-9_-]+)\/image\/upload\/[^\s]+$/i.exec(url);
+  if (!match) return false;
+  return !cloudName || match[1].toLowerCase() === cloudName.toLowerCase();
 }

@@ -1,6 +1,6 @@
 {
-  "name": "BottleRoute — Drinks at your door",
-  "short_name": "BottleRoute",
+  "name": "Rapid Mandhu — Drinks at your door",
+  "short_name": "Rapid Mandhu",
   "description": "Customer app: pick a wine shop, add a bottle, pay at the door and track your rider live.",
   "id": "/customer-app",
   "start_url": "/",
