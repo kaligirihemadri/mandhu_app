@@ -192,7 +192,6 @@ export function StorePage() {
               addresses={data?.addresses ?? []}
               rules={data?.rules ?? null}
               onAddressesChange={updateAddresses}
-              onPlaced={(orderId) => navigate(`/track/${orderId}`)}
             />
           </div>
           <div className="mt-3 rounded-2xl border border-line bg-white/70 px-4 py-3 text-[11px] leading-relaxed text-muted">

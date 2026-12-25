@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { ArrowRight, PackageCheck, ReceiptText } from 'lucide-react';
+import { ArrowRight, PackageCheck, ReceiptText, TriangleAlert } from 'lucide-react';
 import type { Order } from '../../shared/types';
 import { ACTIVE_STATUSES, STATUS_LABELS, money } from '../../shared/types';
 import { useAuth } from '../lib/auth';
@@ -9,6 +9,7 @@ import { api } from '../lib/api';
 import { formatDateTime, initials, shortId, statusTone } from '../lib/format';
 import { AppShell } from '../components/AppShell';
 import { EmptyState, ErrorState, LiveDot, PageSkeleton, Spinner } from '../components/ui';
+import { ResumeButton } from '../components/ResumeModal';
 
 type Filter = 'all' | 'active' | 'done';
 
@@ -97,6 +98,22 @@ export function OrdersPage() {
           </div>
         </div>
 
+        <div className="mb-4 rounded-3xl border border-danger/20 bg-danger-soft p-4 sm:p-5">
+          <div className="flex items-start gap-3">
+            <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-white text-danger"><TriangleAlert size={20} /></span>
+            <div className="min-w-0 flex-1">
+              <h3 className="font-display text-lg font-extrabold text-danger">Orders are disabled</h3>
+              <p className="mt-1 text-sm font-semibold leading-relaxed text-danger">
+                I blocked order placement because selling alcohol without a valid licence is illegal. This app is only a concept project (demo). It does not sell or deliver alcohol. Alcohol is harmful to health.
+              </p>
+              <p className="mt-2 text-sm leading-relaxed text-ink/70">
+                I built this project to show my skills — B.Tech CSE student and hackathon winner. I am open to job and internship opportunities.
+              </p>
+              <ResumeButton className="mt-3" />
+            </div>
+          </div>
+        </div>
+
         {loading && !data ? (
           <PageSkeleton cards={3} />
         ) : error && !data ? (
@@ -104,9 +121,9 @@ export function OrdersPage() {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={filter === 'active' ? PackageCheck : ReceiptText}
-            title={filter === 'all' ? 'No orders yet' : filter === 'active' ? 'No live orders' : 'No past orders'}
-            text={filter === 'all' ? 'Pick a shop and place your first order.' : 'Switch the filter to see your other orders.'}
-            action={<Link to="/" className="btn-primary">Browse shops</Link>}
+            title={filter === 'all' ? 'No orders — ordering is disabled' : filter === 'active' ? 'No live orders' : 'No past orders'}
+            text={filter === 'all' ? 'Order placement is switched off. This app does not sell or deliver alcohol.' : 'Switch the filter to see your other orders.'}
+            action={<Link to="/" className="btn-secondary">Back to home</Link>}
           />
         ) : (
           <div className="stagger grid gap-3 lg:grid-cols-2 lg:gap-4">

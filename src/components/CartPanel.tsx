@@ -1,42 +1,38 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
   Banknote, ChevronRight, LocateFixed, LockKeyhole, MapPin, Plus, ShoppingBag, Smartphone, Store, Trash2, TriangleAlert,
 } from 'lucide-react';
 import type { Address, StateRules } from '../../shared/types';
-import { money } from '../../shared/types';
+import { DEMO_ONLY_NOTICE, money, ORDERS_DISABLED_MESSAGE } from '../../shared/types';
 import { DEFAULT_CENTER } from '../../shared/geo';
 import { api } from '../lib/api';
 import { useCart } from '../lib/cart';
 import { useAuthConfig } from '../lib/config';
 import { useToast } from '../lib/toast';
 import { servicePauseReason } from '../lib/format';
-import { askNotifications } from '../lib/sound';
 import { BottleArt } from './BottleArt';
+import { Modal } from './Modal';
+import { ResumeButton } from './ResumeModal';
 import { Spinner } from './ui';
-
-function newKey(): string {
-  try { return crypto.randomUUID(); } catch { return `${Date.now()}-${Math.random().toString(16).slice(2)}`; }
-}
 
 interface CartPanelProps {
   addresses: Address[];
   rules: StateRules | null;
   onAddressesChange?: (list: Address[]) => void;
-  onPlaced?: (orderId: string) => void;
   onClose?: () => void;
   wide?: boolean;
   className?: string;
 }
 
-export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClose, wide = false, className = '' }: CartPanelProps) {
-  const { items, shopName, subtotal, setQty, removeItem, clear } = useCart();
+export function CartPanel({ addresses, rules, onAddressesChange, onClose, wide = false, className = '' }: CartPanelProps) {
+  const { items, shopName, subtotal, setQty, removeItem } = useCart();
   const { show } = useToast();
   const { config } = useAuthConfig();
   const upiEnabled = Boolean(config.upiId);
   const [payMethod, setPayMethod] = useState<'CASH' | 'UPI'>('CASH');
   const [addressId, setAddressId] = useState('');
-  const [busy, setBusy] = useState(false);
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const [showAddressForm, setShowAddressForm] = useState(false);
   const [label, setLabel] = useState('Home');
   const [line, setLine] = useState('');
@@ -44,15 +40,6 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
   const [coords, setCoords] = useState({ ...DEFAULT_CENTER });
   const [locating, setLocating] = useState(false);
   const [savingAddress, setSavingAddress] = useState(false);
-  const idemRef = useRef(newKey());
-  const signatureRef = useRef('');
-  const signature = items.map((i) => `${i.productId}:${i.qty}`).join('|');
-
-  useEffect(() => {
-    if (signatureRef.current && signatureRef.current !== signature) idemRef.current = newKey();
-    signatureRef.current = signature;
-  }, [signature]);
-
   useEffect(() => {
     if (!addresses.some((a) => a.id === addressId)) {
       const preferred = addresses.find((a) => a.isDefault) ?? addresses[0];
@@ -77,7 +64,6 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
   const deliveryFee = 40;
   const platformFee = 10;
   const total = subtotal + deliveryFee + platformFee;
-  const disabled = busy || !items.length || !addressId || !!paused || !!limitIssue || !rules;
 
   const saveAddress = async () => {
     if (line.trim().length < 6) {
@@ -125,31 +111,8 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
     );
   };
 
-  const placeOrder = async () => {
-    if (disabled) return;
-    setBusy(true);
-    try {
-      const res = await api<{ orderId: string }>('/api/orders', {
-        method: 'POST',
-        body: {
-          shopId: items[0].shopId,
-          addressId,
-          payMethod,
-          idempotencyKey: idemRef.current,
-          items: items.map((i) => ({ productId: i.productId, qty: i.qty })),
-        },
-      });
-      void askNotifications();
-      idemRef.current = newKey();
-      clear();
-      show('Order placed! Waiting for the shop to confirm.', 'success');
-      onPlaced?.(res.orderId);
-    } catch (e: any) {
-      show(e?.message ?? 'Could not place the order. Please try again.', 'error');
-    } finally {
-      setBusy(false);
-    }
-  };
+  // Order placement is disabled in this concept app. The button shows the notice only.
+  const showOrderNotice = () => setNoticeOpen(true);
 
   if (!items.length) {
     return (
@@ -340,12 +303,14 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
           <TriangleAlert size={16} className="mt-0.5 shrink-0" /> {limitIssue}
         </div>
       )}
-      <button type="button" onClick={placeOrder} disabled={disabled} className="btn-accent w-full !min-h-[54px] text-base">
-        {busy ? <Spinner /> : <LockKeyhole size={18} />}
-        {busy ? 'Placing order…' : `Place order · ${money(total)}`}
+      <div className="mb-3 flex items-start gap-2.5 rounded-2xl border border-danger/20 bg-danger-soft px-3.5 py-3 text-xs font-semibold leading-relaxed text-danger">
+        <TriangleAlert size={16} className="mt-0.5 shrink-0" /> {DEMO_ONLY_NOTICE}
+      </div>
+      <button type="button" onClick={showOrderNotice} aria-haspopup="dialog" className="btn-secondary w-full !min-h-[54px] text-base">
+        <LockKeyhole size={18} /> Orders are disabled
       </button>
       <p className="mt-2 text-center text-[11px] leading-relaxed text-muted">
-        You confirm you are 21+ and will show ID at the door. Pay only after the ID check.
+        This app is only a concept project (demo). It does not sell or deliver alcohol.
       </p>
     </div>
   );
@@ -375,6 +340,21 @@ export function CartPanel({ addresses, rules, onAddressesChange, onPlaced, onClo
           </div>
         )}
       </div>
+      <Modal open={noticeOpen} onClose={() => setNoticeOpen(false)} title="Orders are disabled" subtitle="Concept project (demo)">
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3.5 text-sm font-semibold leading-relaxed text-danger">
+            <TriangleAlert size={18} className="mt-0.5 shrink-0" />
+            <span>{ORDERS_DISABLED_MESSAGE}</span>
+          </div>
+          <p className="text-sm leading-relaxed text-muted">
+            I blocked order placement because selling alcohol without a valid licence is illegal. I built this project to show my skills — open to job and internship opportunities.
+          </p>
+          <div className="flex flex-wrap gap-2">
+            <ResumeButton />
+            <button type="button" onClick={() => setNoticeOpen(false)} className="btn-secondary !min-h-11 px-4 text-sm">Close</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

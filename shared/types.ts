@@ -397,6 +397,11 @@ export const ROLE_HOME: Record<Role, string> = {
 
 export const TERMS_VERSION = 'v1';
 
+/* The app is a concept demo only. Order placement is switched off. */
+export const DEMO_ONLY_NOTICE = 'Demo only. Alcohol is harmful to health. This app does not sell or deliver alcohol.';
+export const ORDERS_DISABLED_MESSAGE =
+  'Orders are disabled. This app is only a concept project (demo). It does not sell or deliver alcohol. Alcohol is harmful to health. Selling alcohol without a valid licence is illegal.';
+
 export interface AuthConfig {
   googleClientId: string;
   googleConfigured: boolean;

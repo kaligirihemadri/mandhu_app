@@ -16,6 +16,7 @@ const ENV_KEYS = [
   'ADMIN_PASSWORD',
   'ADMIN_NAME',
   'DEMO_SEED',
+  'TEST_ALLOW_ORDERS',
 ] as const;
 
 let dbPromise: Promise<SqlDb> | null = null;

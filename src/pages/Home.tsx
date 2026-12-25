@@ -5,7 +5,7 @@ import {
   Search, ShieldCheck, ShoppingBag, Store, TriangleAlert, Wine,
 } from 'lucide-react';
 import type { HomeData, Order, OrderStatus } from '../../shared/types';
-import { CATEGORIES, STATUS_LABELS, categoryInfo } from '../../shared/types';
+import { CATEGORIES, DEMO_ONLY_NOTICE, STATUS_LABELS, categoryInfo } from '../../shared/types';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { usePoll } from '../lib/hooks';
@@ -16,6 +16,7 @@ import { CartPanel } from '../components/CartPanel';
 import { CartBar } from '../components/CartBar';
 import { ShopCard } from '../components/ShopCard';
 import { InstallBanner } from '../components/InstallBanner';
+import { ResumeButton } from '../components/ResumeModal';
 import { EmptyState, ErrorState, PageSkeleton, SectionHeading } from '../components/ui';
 import { BottleArt } from '../components/BottleArt';
 
@@ -126,6 +127,14 @@ export function HomePage() {
     <AppShell pageTitle="Home" pageSubtitle={`Delivering to ${address?.label ?? 'your area'} · ${openCount} shops open`} mobileHeader={false} bottomSpace="cart">
       {/* Install app prompt */}
       <div className="mb-4 flex justify-end"><InstallBanner /></div>
+
+      {/* Demo-only notice */}
+      <div className="mb-4 flex flex-wrap items-start gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3.5 text-sm font-semibold leading-relaxed text-danger">
+        <TriangleAlert size={18} className="mt-0.5 shrink-0" />
+        <span className="min-w-0 flex-1">
+          <strong>Demo only. Orders are disabled.</strong> I blocked order placement because selling alcohol without a valid licence is illegal. This app is a concept project. It does not sell or deliver alcohol. Alcohol is harmful to health.
+        </span>
+      </div>
 
       {/* Mobile location row */}
       <div className="mb-4 flex items-center justify-between gap-3 lg:hidden">
@@ -301,6 +310,18 @@ export function HomePage() {
             ))}
           </div>
 
+          <div className="mt-7 flex flex-wrap items-center justify-between gap-3 rounded-3xl border border-line bg-white p-4 sm:p-5">
+            <div className="min-w-0 flex-1">
+              <p className="text-[11px] font-extrabold uppercase tracking-[0.12em] text-brand">About this project</p>
+              <p className="mt-1 font-display text-lg font-extrabold">Built by Kaligiri Hemadri</p>
+              <p className="mt-1 text-sm leading-relaxed text-muted">
+                B.Tech CSE student · Pega Certified System Architect (CSA) · Winner, Government-Sponsored Hackathon 2026 (APSSDC &amp; District Collector, Chittoor) · 2nd prize, 24-Hour National-Level Hackathon, Gudur (2026).
+              </p>
+              <p className="mt-1 text-sm font-semibold text-ink">I built this project to show my skills. I am open to job and internship opportunities.</p>
+            </div>
+            <ResumeButton />
+          </div>
+
           <p className="mt-7 text-center text-[11px] leading-relaxed text-muted lg:hidden">
             21+ only. Show ID at the door. Never drink and drive.
           </p>
@@ -317,7 +338,6 @@ export function HomePage() {
               addresses={data.addresses}
               rules={data.rules}
               onAddressesChange={updateAddresses}
-              onPlaced={(orderId) => navigate(`/track/${orderId}`)}
             />
           </div>
           <div className="mt-3 flex items-start gap-2.5 rounded-2xl border border-line bg-white/70 px-4 py-3 text-[11px] leading-relaxed text-muted">

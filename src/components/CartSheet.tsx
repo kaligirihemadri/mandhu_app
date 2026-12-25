@@ -1,5 +1,4 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { X } from 'lucide-react';
 import type { Address, HomeData, StateRules } from '../../shared/types';
 import { api } from '../lib/api';
@@ -9,7 +8,6 @@ import { Spinner } from './ui';
 
 export function CartSheet() {
   const { sheetOpen, closeSheet, count, addresses, setAddresses } = useCart();
-  const navigate = useNavigate();
   const [rules, setRules] = useState<StateRules | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState('');
@@ -79,10 +77,6 @@ export function CartSheet() {
               rules={rules}
               onAddressesChange={handleAddresses}
               onClose={closeSheet}
-              onPlaced={(orderId) => {
-                closeSheet();
-                navigate(`/track/${orderId}`);
-              }}
             />
           )}
         </div>

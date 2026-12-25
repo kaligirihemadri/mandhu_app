@@ -1,10 +1,14 @@
-import { Minus, Plus } from 'lucide-react';
+import { useState } from 'react';
+import { Minus, Plus, TriangleAlert } from 'lucide-react';
 import { categoryInfo, type Product } from '../../shared/types';
 import { useCart } from '../lib/cart';
 import { BottleArt } from './BottleArt';
+import { Modal } from './Modal';
+import { ResumeButton } from './ResumeModal';
 
 export function ProductCard({ product, disabled = false }: { product: Product; disabled?: boolean }) {
-  const { items, addItem, setQty } = useCart();
+  const { items, setQty } = useCart();
+  const [noticeOpen, setNoticeOpen] = useState(false);
   const qty = items.find((i) => i.productId === product.id)?.qty ?? 0;
   const info = categoryInfo(product.category);
   const out = product.stock <= 0;
@@ -71,11 +75,24 @@ export function ProductCard({ product, disabled = false }: { product: Product; d
             </button>
           </div>
         ) : (
-          <button type="button" onClick={() => addItem(product)} className="btn-primary w-full !min-h-11 px-2 text-xs sm:text-sm">
-            <Plus size={15} strokeWidth={3} /> Add
+          <button type="button" onClick={() => setNoticeOpen(true)} aria-haspopup="dialog" className="btn-secondary w-full !min-h-11 px-2 text-xs sm:text-sm">
+            <TriangleAlert size={14} /> Not available
           </button>
         )}
       </div>
+      <Modal open={noticeOpen} onClose={() => setNoticeOpen(false)} title="Alcohol cannot be added" subtitle="Concept project (demo)">
+        <div className="space-y-4">
+          <div className="flex items-start gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3.5 text-sm font-semibold leading-relaxed text-danger">
+            <TriangleAlert size={18} className="mt-0.5 shrink-0" />
+            <span>You cannot add alcohol on this app. This app is only a concept project (demo). It does not sell or deliver alcohol. Alcohol is harmful to health. Selling alcohol without a valid licence is illegal.</span>
+          </div>
+          <p className="text-sm leading-relaxed text-muted">I blocked ordering because selling alcohol without a valid licence is illegal. I built this project to show my skills — open to job and internship opportunities.</p>
+          <div className="flex flex-wrap gap-2">
+            <ResumeButton />
+            <button type="button" onClick={() => setNoticeOpen(false)} className="btn-secondary !min-h-11 px-4 text-sm">Close</button>
+          </div>
+        </div>
+      </Modal>
     </div>
   );
 }

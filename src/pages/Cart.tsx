@@ -1,5 +1,4 @@
 import { useEffect } from 'react';
-import { useNavigate } from 'react-router-dom';
 import type { HomeData } from '../../shared/types';
 import { useAuth } from '../lib/auth';
 import { usePoll } from '../lib/hooks';
@@ -10,7 +9,6 @@ import { ErrorState, PageSkeleton } from '../components/ui';
 
 export function CartPage() {
   const { user } = useAuth();
-  const navigate = useNavigate();
   const { data, error, loading, refresh, setData } = usePoll<HomeData>(
     `home:${user?.id ?? 'none'}`,
     () => api<HomeData>('/api/home'),
@@ -47,7 +45,6 @@ export function CartPage() {
                 addresses={data.addresses}
                 rules={data.rules}
                 onAddressesChange={(list) => setData((prev) => (prev ? { ...prev, addresses: list } : prev))}
-                onPlaced={(orderId) => navigate(`/track/${orderId}`)}
               />
             </div>
           </>

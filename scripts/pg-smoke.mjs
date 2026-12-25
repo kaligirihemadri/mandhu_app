@@ -94,6 +94,7 @@ const child = spawn(process.execPath, ['dist-server/server.mjs'], {
     PORT: String(PORT),
     USE_PGLITE: '1',
     DEMO_SEED: '1',
+    TEST_ALLOW_ORDERS: '1',
     SUPABASE_URL: `http://127.0.0.1:${mockPort}`,
     SUPABASE_ANON_KEY: 'mock-anon-key',
     GOOGLE_CLIENT_ID: 'test-google-client',
@@ -461,6 +462,47 @@ try {
     assert('approved shop can open', approveShop.status === 200 && shopOpenAfter.status === 200 && shopOpenAfter.data?.isOpen === true);
   }
   child2.kill('SIGTERM');
+
+  // Third run: order placement must be blocked by default (no TEST_ALLOW_ORDERS).
+  const PORT3 = 3196;
+  const base3 = `http://127.0.0.1:${PORT3}`;
+  const child3 = spawn(process.execPath, ['dist-server/server.mjs'], {
+    env: {
+      ...process.env, PORT: String(PORT3), USE_PGLITE: '1', DEMO_SEED: '1', TEST_ALLOW_ORDERS: '',
+      SUPABASE_URL: `http://127.0.0.1:${mockPort}`, SUPABASE_ANON_KEY: 'mock-anon-key', GOOGLE_CLIENT_ID: 'test-google-client', UPI_ID: '',
+    },
+    stdio: ['ignore', 'pipe', 'pipe'],
+  });
+  child3.stderr.on('data', (d) => (logs += d));
+  let ready3 = false;
+  for (let i = 0; i < 60 && !ready3; i++) {
+    try { const r = await fetch(`${base3}/api/auth/config`); ready3 = r.ok; } catch {}
+    if (!ready3) await new Promise((r) => setTimeout(r, 500));
+  }
+  assert('blocked-order server starts', ready3, ready3 ? '' : logs.slice(-800));
+  if (ready3) {
+    const blockedCust = client(base3);
+    const blockedLogin = await blockedCust.req('/api/auth/login', { method: 'POST', body: { phone: '9000000001', password: 'demo1234' } });
+    const home3 = await blockedCust.req('/api/home');
+    const blockedShop = home3.data?.shops?.find((s) => s.id === 's-madhapur');
+    const blockedProduct = blockedShop?.products?.[0];
+    const blockedOrder = await blockedCust.req('/api/orders', {
+      method: 'POST',
+      body: {
+        shopId: blockedShop?.id, addressId: 'any', payMethod: 'CASH', idempotencyKey: 'blocked-1',
+        items: [{ productId: blockedProduct?.id, qty: 1 }],
+      },
+    });
+    assert(
+      'order placement is blocked on the server by default (403 ORDERS_DISABLED)',
+      blockedLogin.status === 200 && blockedOrder.status === 403 && blockedOrder.data?.error === 'ORDERS_DISABLED'
+        && /concept project/i.test(blockedOrder.data?.message ?? '') && /harmful to health/i.test(blockedOrder.data?.message ?? ''),
+      `${blockedOrder.status} ${JSON.stringify(blockedOrder.data)}`,
+    );
+    const noOrders = await blockedCust.req('/api/orders/mine');
+    assert('no order row is created when placement is blocked', noOrders.status === 200 && noOrders.data?.orders?.length === 0, `${noOrders.status} ${JSON.stringify(noOrders.data?.orders?.length)}`);
+  }
+  child3.kill('SIGTERM');
 } catch (error) {
   console.log('TEST ERROR', error);
   check('unexpected test error', false, String(error));

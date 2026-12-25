@@ -5,7 +5,7 @@ import type {
   Address, AdminOverview, Category, HomeData, Order, Product, RiderAvailableOrder,
   RiderOverview, Role, Shop, ShopOverview, User,
 } from '../shared/types';
-import { CATEGORIES, TERMS_VERSION } from '../shared/types';
+import { CATEGORIES, ORDERS_DISABLED_MESSAGE, TERMS_VERSION } from '../shared/types';
 import { DEFAULT_CENTER, haversineKm, travelMins } from '../shared/geo';
 import { ensureDb, SHOP_COLORS } from './db';
 import {
@@ -25,6 +25,8 @@ type Bindings = {
   DB: SqlDb;
   ASSETS: { fetch: (request: Request) => Promise<Response> };
   DEMO_SEED?: string;
+  /* Local smoke tests only: set to '1' so order flow checks can run. Order placement is blocked by default. */
+  TEST_ALLOW_ORDERS?: string;
   ADMIN_PHONE?: string; ADMIN_PASSWORD?: string; ADMIN_NAME?: string;
   GOOGLE_CLIENT_ID?: string;
   SUPABASE_URL?: string; SUPABASE_ANON_KEY?: string;
@@ -677,6 +679,7 @@ app.get('/api/orders/mine', requireAuth, async (c) => {
 app.post('/api/orders', requireAuth, async (c) => {
   const user = c.get('user');
   if (user.role !== 'customer') throw new HttpError(403, 'FORBIDDEN', 'Only customer accounts can place orders.');
+  if (c.env.TEST_ALLOW_ORDERS !== '1') throw new HttpError(403, 'ORDERS_DISABLED', ORDERS_DISABLED_MESSAGE);
   const b = await body(c);
   const shopId = cleanText(b.shopId, 80);
   const addressId = cleanText(b.addressId, 80);
