@@ -1,4 +1,4 @@
-import type { User, Role } from '../shared/types';
+import { TERMS_VERSION, type User, type Role } from '../shared/types';
 
 const encoder = new TextEncoder();
 
@@ -55,6 +55,7 @@ export interface UserRow {
   email?: string | null;
   picture?: string | null;
   terms_accepted_at?: number | null;
+  terms_version?: string | null;
   age_confirmed?: number | null;
 }
 
@@ -70,7 +71,7 @@ export function toUser(row: UserRow): User {
     shopName: row.shop_name ?? null,
     email: row.email ?? null,
     picture: row.picture ?? null,
-    termsAccepted: Boolean(row.terms_accepted_at),
+    termsAccepted: Boolean(row.terms_accepted_at) && row.terms_version === TERMS_VERSION,
   };
 }
 

@@ -119,6 +119,9 @@ export function AdminPanel() {
   const settleOrder = (id: string, settled = true) =>
     run(`settle-${id}`, () => api(`/api/admin/orders/${id}/settle`, { method: 'POST', body: { settled } }), settled ? 'Order marked as settled.' : 'Settlement undone.');
 
+  const resolveReport = (id: string, resolved: boolean) =>
+    run(`report-${id}`, () => api(`/api/admin/reports/${id}/resolve`, { method: 'POST', body: { resolved } }), resolved ? 'Report resolved.' : 'Report reopened.');
+
   const saveRules = async () => {
     if (!rulesForm) return;
     setBusy('rules');
@@ -584,6 +587,15 @@ export function AdminPanel() {
                             <span className="text-xs text-muted">{r.customerName} · Order {shortId(r.orderId)} · {formatDateTime(r.createdAt)}</span>
                           </div>
                           <p className="mt-2 text-sm leading-relaxed text-ink/80">{r.note}</p>
+                          <button
+                            type="button"
+                            disabled={busy === `report-${r.id}`}
+                            onClick={() => resolveReport(r.id, r.status !== 'OPEN')}
+                            className="btn-secondary mt-3 !min-h-9 px-3 text-xs"
+                          >
+                            {busy === `report-${r.id}` ? <Spinner className="h-3.5 w-3.5" /> : r.status === 'OPEN' ? <BadgeCheck size={13} /> : <Undo2 size={13} />}
+                            {r.status === 'OPEN' ? 'Mark resolved' : 'Reopen report'}
+                          </button>
                         </Card>
                       ))}
                     </div>

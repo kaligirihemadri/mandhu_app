@@ -13,6 +13,13 @@ interface MapViewProps {
   className?: string;
 }
 
+/* Plain text tooltip: shop names are user input and must never render as HTML. */
+function textTooltip(text: string): HTMLElement {
+  const span = document.createElement('span');
+  span.textContent = text;
+  return span;
+}
+
 function markerIcon(html: string, rider = false, size = 38): L.DivIcon {
   return L.divIcon({
     className: '',
@@ -74,12 +81,12 @@ export function MapView({ shop, drop, rider, className = '' }: MapViewProps) {
       }).addTo(layers);
     }
 
-    L.marker(shopPoint, { icon: markerIcon('S'), title: shop.name ?? 'Shop' }).addTo(layers).bindTooltip(shop.name ?? 'Wine shop', { direction: 'top', offset: [0, -18] });
+    L.marker(shopPoint, { icon: markerIcon('S'), title: shop.name ?? 'Shop' }).addTo(layers).bindTooltip(textTooltip(shop.name ?? 'Wine shop'), { direction: 'top', offset: [0, -18] });
     if (dropPoint) {
-      L.marker(dropPoint, { icon: markerIcon('D'), title: drop?.label ?? 'Delivery address' }).addTo(layers).bindTooltip('Delivery address', { direction: 'top', offset: [0, -18] });
+      L.marker(dropPoint, { icon: markerIcon('D'), title: drop?.label ?? 'Delivery address' }).addTo(layers).bindTooltip(textTooltip(drop?.label ?? 'Delivery address'), { direction: 'top', offset: [0, -18] });
     }
     if (riderPoint) {
-      L.marker(riderPoint, { icon: markerIcon('R', true), title: rider?.label ?? 'Rider', zIndexOffset: 1000 }).addTo(layers).bindTooltip(rider?.label ?? 'Rider', { direction: 'top', offset: [0, -22] });
+      L.marker(riderPoint, { icon: markerIcon('R', true), title: rider?.label ?? 'Rider', zIndexOffset: 1000 }).addTo(layers).bindTooltip(textTooltip(rider?.label ?? 'Rider'), { direction: 'top', offset: [0, -22] });
     }
 
     const fitKey = `${shop.lat},${shop.lng}|${drop?.lat ?? ''},${drop?.lng ?? ''}|${Boolean(rider)}`;

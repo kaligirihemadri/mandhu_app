@@ -103,11 +103,7 @@ app.use('/api/*', async (c, next) => {
       if (hostHeader) allowedHosts.add(hostHeader);
       const forwarded = c.req.header('x-forwarded-host');
       if (forwarded) allowedHosts.add(forwarded.split(',')[0].trim());
-      // Browsers also send Sec-Fetch-Site. This stays correct behind preview proxies
-      // that rewrite Host, while a cross-site form or fetch sends "cross-site".
-      const fetchSite = c.req.header('sec-fetch-site');
-      const sameSiteFetch = fetchSite === 'same-origin' || fetchSite === 'same-site' || fetchSite === 'none';
-      if (!originHost || (!allowedHosts.has(originHost) && !sameSiteFetch)) {
+      if (!originHost || !allowedHosts.has(originHost)) {
         return c.json({ error: 'BAD_ORIGIN', message: 'Request origin is not allowed.' }, 403);
       }
     }
@@ -438,9 +434,9 @@ app.post('/api/auth/google/complete', async (c) => {
   const statements: SqlPrepared[] = [
     c.env.DB.prepare(
       `INSERT INTO users (id, name, phone, role, dob, state_code, password_salt, password_hash,
-         google_sub, email, picture, terms_accepted_at, age_confirmed, blocked, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)`,
-    ).bind(userId, name, phone, role, dob, stateCode, salt, hash, pending.google_sub, pending.email, pending.picture ?? null, now, now),
+         google_sub, email, picture, terms_accepted_at, terms_version, age_confirmed, blocked, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?)`,
+    ).bind(userId, name, phone, role, dob, stateCode, salt, hash, pending.google_sub, pending.email, pending.picture ?? null, now, TERMS_VERSION, now),
   ];
 
   if (shopFields && shopId) {
@@ -467,6 +463,9 @@ app.post('/api/auth/google/complete', async (c) => {
     await c.env.DB.batch(statements);
   } catch (error) {
     const text = String(error);
+    if (/idx_users_email|users_email_key/i.test(text)) {
+      throw new HttpError(409, 'EMAIL_EXISTS', 'This Google email is already linked to another account.');
+    }
     if (/duplicate key|unique|constraint/i.test(text)) throw new HttpError(409, 'PHONE_EXISTS', 'This mobile number is already registered. Please log in.');
     throw error;
   }
@@ -482,8 +481,8 @@ app.post('/api/auth/accept-terms', requireAuth, async (c) => {
   const user = c.get('user');
   const now = Date.now();
   await c.env.DB.prepare(
-    'UPDATE users SET terms_accepted_at = COALESCE(terms_accepted_at, ?), age_confirmed = 1 WHERE id = ?',
-  ).bind(now, user.id).run();
+    'UPDATE users SET terms_accepted_at = COALESCE(terms_accepted_at, ?), terms_version = ?, age_confirmed = 1 WHERE id = ?',
+  ).bind(now, TERMS_VERSION, user.id).run();
   const row = await c.env.DB.prepare('SELECT * FROM users WHERE id = ?').bind(user.id).first<UserRow>();
   return c.json({ user: await fullUser(c.env, row!) });
 });
@@ -532,9 +531,13 @@ app.post('/api/uploads/sign', async (c) => {
   const kind = cleanText(b.kind, 12);
   if (!UPLOAD_KINDS.includes(kind)) throw bad('BAD_UPLOAD_KIND', 'Unknown photo type.');
 
-  const signedIn = Boolean(await sessionUser(c.env, c));
+  const signedIn = await sessionUser(c.env, c);
   const hasPending = !signedIn && Boolean(await oauthPending(c.env, cleanText(b.pendingToken, 200)));
   if (!signedIn && !hasPending) throw new HttpError(401, 'UNAUTHORIZED', 'Start sign-up in the app before uploading photos.');
+  if (signedIn) {
+    const allowedKinds = signedIn.role === 'shop' ? ['shop', 'licence'] : signedIn.role === 'rider' ? ['rider', 'dl'] : [];
+    if (!allowedKinds.includes(kind)) throw new HttpError(403, 'FORBIDDEN', 'This photo type is not allowed for your account.');
+  }
 
   const folder = `bottleroute/${kind}`;
   const timestamp = Math.floor(Date.now() / 1000);
@@ -927,10 +930,17 @@ app.patch('/api/shop/profile', requireAuth, async (c) => {
   if (address.length < 6) throw bad('BAD_ADDRESS', 'Enter the full shop address.');
   if (area.length < 2) throw bad('BAD_AREA', 'Enter the shop area.');
   if (!validCoord(lat, lng)) throw bad('BAD_LOCATION', 'Shop location is not valid.');
+  // Any change to shop identity, location or photos needs admin approval again.
+  const changed =
+    name !== shop.name || address !== shop.address || area !== shop.area ||
+    lat !== Number(shop.lat) || lng !== Number(shop.lng) ||
+    (photoUrl ?? null) !== (shop.photo_url ?? null) || (licencePhotoUrl ?? null) !== (shop.licence_photo_url ?? null);
+  const nextStatus = changed && shop.status === 'APPROVED' ? 'PENDING' : shop.status;
+  const nextOpen = nextStatus === 'APPROVED' ? Number(shop.is_open) : 0;
   await c.env.DB.prepare(
-    'UPDATE shops SET name = ?, address = ?, area = ?, lat = ?, lng = ?, photo_url = ?, licence_photo_url = ? WHERE id = ?',
-  ).bind(name, address, area, lat, lng, photoUrl ?? null, licencePhotoUrl ?? null, shop.id).run();
-  return c.json({ ok: true });
+    'UPDATE shops SET name = ?, address = ?, area = ?, lat = ?, lng = ?, photo_url = ?, licence_photo_url = ?, status = ?, is_open = ? WHERE id = ?',
+  ).bind(name, address, area, lat, lng, photoUrl ?? null, licencePhotoUrl ?? null, nextStatus, nextOpen, shop.id).run();
+  return c.json({ ok: true, status: nextStatus });
 });
 
 app.patch('/api/shop/settings', requireAuth, async (c) => {
@@ -1124,29 +1134,27 @@ app.get('/api/rider/overview', requireAuth, async (c) => {
   ]);
 
   const today = istNow().day;
+  const dayStart = Date.parse(`${today}T00:00:00+05:30`);
+  const dayEnd = dayStart + 24 * 60 * 60 * 1000;
   const weekStart = Date.now() - 7 * 24 * 60 * 60 * 1000;
-  let todayFees = 0;
-  let cashCollected = 0;
-  let upiCollected = 0;
-  let shopDue = 0;
-  let platformDue = 0;
-  let weekFees = 0;
-  const completedToday: Order[] = [];
-  for (const o of completed) {
-    const deliveredAt = o.deliveredAt ?? 0;
-    if (deliveredAt >= weekStart) weekFees += DELIVERY_FEE;
-    if (istAt(deliveredAt).day !== today) continue;
-    completedToday.push(o);
-    todayFees += DELIVERY_FEE;
-    const shopShare = Math.round(o.itemsTotal * (1 - SHOP_COMMISSION));
-    if (o.payMethod === 'CASH') {
-      cashCollected += o.total;
-      shopDue += shopShare;
-      platformDue += o.total - shopShare - DELIVERY_FEE;
-    } else {
-      upiCollected += o.total;
-    }
-  }
+  const shopShareRate = 1 - SHOP_COMMISSION;
+  // Display list only; money totals come from SQL over all delivered orders, not the 80-row list.
+  const completedToday: Order[] = completed.filter((o) => istAt(o.deliveredAt ?? 0).day === today);
+  const earn = await c.env.DB.prepare(
+    `SELECT
+       COUNT(*) FILTER (WHERE status = 'DELIVERED' AND delivered_at >= ? AND delivered_at < ?) AS today_deliveries,
+       COALESCE(SUM(total) FILTER (WHERE status = 'DELIVERED' AND pay_method = 'CASH' AND delivered_at >= ? AND delivered_at < ?), 0) AS cash_collected,
+       COALESCE(SUM(total) FILTER (WHERE status = 'DELIVERED' AND pay_method = 'UPI' AND delivered_at >= ? AND delivered_at < ?), 0) AS upi_collected,
+       COALESCE(SUM(FLOOR(items_total * ? + 0.5)) FILTER (WHERE status = 'DELIVERED' AND pay_method = 'CASH' AND delivered_at >= ? AND delivered_at < ?), 0) AS shop_due,
+       COALESCE(SUM(total - FLOOR(items_total * ? + 0.5) - delivery_fee) FILTER (WHERE status = 'DELIVERED' AND pay_method = 'CASH' AND delivered_at >= ? AND delivered_at < ?), 0) AS platform_due,
+       COUNT(*) FILTER (WHERE status = 'DELIVERED' AND delivered_at >= ?) AS week_deliveries
+     FROM orders WHERE rider_id = ?`,
+  ).bind(
+    dayStart, dayEnd, dayStart, dayEnd, dayStart, dayEnd,
+    shopShareRate, dayStart, dayEnd, shopShareRate, dayStart, dayEnd, weekStart, user.id,
+  ).first<any>();
+  const todayDeliveries = Number(earn?.today_deliveries ?? 0);
+  const weekDeliveries = Number(earn?.week_deliveries ?? 0);
 
   const data: RiderOverview = {
     pending: false,
@@ -1155,13 +1163,13 @@ app.get('/api/rider/overview', requireAuth, async (c) => {
     activeOrders,
     completedToday,
     earnings: {
-      todayDeliveries: completedToday.length,
-      todayFees,
-      cashCollected,
-      upiCollected,
-      shopDue,
-      platformDue,
-      weekFees,
+      todayDeliveries,
+      todayFees: todayDeliveries * DELIVERY_FEE,
+      cashCollected: Number(earn?.cash_collected ?? 0),
+      upiCollected: Number(earn?.upi_collected ?? 0),
+      shopDue: Number(earn?.shop_due ?? 0),
+      platformDue: Number(earn?.platform_due ?? 0),
+      weekFees: weekDeliveries * DELIVERY_FEE,
     },
     serverNow: Date.now(),
   };
@@ -1215,8 +1223,15 @@ app.post('/api/rider/orders/:id/claim', requireAuth, async (c) => {
   return c.json({ order });
 });
 
-app.post('/api/rider/orders/:id/pickup', requireAuth, async (c) => {
+async function activeApprovedRider(c: Ctx) {
   const user = needRole(c, ['rider']);
+  const rider = await c.env.DB.prepare('SELECT status FROM riders WHERE user_id = ?').bind(user.id).first<{ status: string }>();
+  if (!rider || rider.status !== 'APPROVED') throw new HttpError(403, 'NOT_APPROVED', 'Your rider account is not approved.');
+  return user;
+}
+
+app.post('/api/rider/orders/:id/pickup', requireAuth, async (c) => {
+  const user = await activeApprovedRider(c);
   const id = c.req.param('id');
   const res = await c.env.DB.prepare(
     `UPDATE orders SET status = 'PICKED_UP', picked_at = ? WHERE id = ? AND rider_id = ? AND status = 'RIDER_ASSIGNED'`,
@@ -1227,7 +1242,7 @@ app.post('/api/rider/orders/:id/pickup', requireAuth, async (c) => {
 });
 
 app.post('/api/rider/orders/:id/arrive', requireAuth, async (c) => {
-  const user = needRole(c, ['rider']);
+  const user = await activeApprovedRider(c);
   const id = c.req.param('id');
   const res = await c.env.DB.prepare(
     `UPDATE orders SET status = 'ARRIVED', arrived_at = ? WHERE id = ? AND rider_id = ? AND status = 'PICKED_UP'`,
@@ -1238,7 +1253,7 @@ app.post('/api/rider/orders/:id/arrive', requireAuth, async (c) => {
 });
 
 app.post('/api/rider/orders/:id/fail', requireAuth, async (c) => {
-  const user = needRole(c, ['rider']);
+  const user = await activeApprovedRider(c);
   const id = c.req.param('id');
   const b = await body(c);
   const reason = cleanText(b.reason, 160) || 'Delivery failed at doorstep';
@@ -1251,7 +1266,7 @@ app.post('/api/rider/orders/:id/fail', requireAuth, async (c) => {
 });
 
 app.post('/api/rider/orders/:id/complete', requireAuth, async (c) => {
-  const user = needRole(c, ['rider']);
+  const user = await activeApprovedRider(c);
   const id = c.req.param('id');
   const b = await body(c);
   if (b.ageOk !== true) throw bad('CHECK_AGE', 'Check the customer ID and confirm they are 21+.');
@@ -1268,9 +1283,10 @@ app.post('/api/rider/orders/:id/complete', requireAuth, async (c) => {
     throw new HttpError(423, 'LOCKED', 'Code is locked after 5 wrong attempts. Contact support for help.', { attemptsLeft: 0 });
   }
   if (codeRow.code !== entered) {
-    const next = attempts + 1;
-    await c.env.DB.prepare('UPDATE delivery_codes SET attempts = ? WHERE order_id = ?').bind(next, id).run();
-    const left = MAX_CODE_ATTEMPTS - next;
+    // Atomic increment: parallel guesses each count, so the 5-attempt lock cannot be bypassed.
+    await c.env.DB.prepare('UPDATE delivery_codes SET attempts = attempts + 1 WHERE order_id = ? AND attempts < ?').bind(id, MAX_CODE_ATTEMPTS).run();
+    const after = await c.env.DB.prepare('SELECT attempts FROM delivery_codes WHERE order_id = ?').bind(id).first<{ attempts: number }>();
+    const left = Math.max(0, MAX_CODE_ATTEMPTS - Number(after?.attempts ?? MAX_CODE_ATTEMPTS));
     throw new HttpError(400, 'WRONG_CODE', left > 0 ? `Wrong code. ${left} attempt${left === 1 ? '' : 's'} left.` : 'Code locked after 5 wrong attempts. Contact support for help.', { attemptsLeft: left });
   }
 
@@ -1407,7 +1423,7 @@ app.patch('/api/admin/rules', requireAuth, async (c) => {
   if (!Number.isInteger(minAge) || minAge < 21 || minAge > 30) throw bad('BAD_RULE', 'Minimum age must be between 21 and 30.');
   if (!Number.isInteger(maxSpirit) || maxSpirit < 1 || maxSpirit > 12) throw bad('BAD_RULE', 'Spirit limit must be between 1 and 12.');
   if (!Number.isInteger(maxBeer) || maxBeer < 1 || maxBeer > 24) throw bad('BAD_RULE', 'Beer limit must be between 1 and 24.');
-  if (!/^\d{2}:\d{2}$/.test(openTime) || !/^\d{2}:\d{2}$/.test(closeTime) || timeToMinutes(openTime) > 1439 || timeToMinutes(closeTime) > 1439) {
+  if (!/^([01]\d|2[0-3]):[0-5]\d$/.test(openTime) || !/^([01]\d|2[0-3]):[0-5]\d$/.test(closeTime)) {
     throw bad('BAD_RULE', 'Enter valid sale hours in HH:MM format.');
   }
   await c.env.DB.prepare(
@@ -1482,6 +1498,16 @@ app.post('/api/admin/orders/:id/settle', requireAuth, async (c) => {
   const res = await c.env.DB.prepare('UPDATE ledger SET settled = ? WHERE order_id = ?').bind(settled, id).run();
   if (!res.meta.changes) throw new HttpError(404, 'NOT_FOUND', 'Settlement record not found for this order.');
   return c.json({ ok: true, settled: Boolean(settled) });
+});
+
+app.post('/api/admin/reports/:id/resolve', requireAuth, async (c) => {
+  needRole(c, ['admin']);
+  const id = c.req.param('id');
+  const b = await body(c).catch(() => ({} as any));
+  const resolved = b.resolved === false ? 0 : 1;
+  const res = await c.env.DB.prepare('UPDATE problem_reports SET status = ? WHERE id = ?').bind(resolved ? 'RESOLVED' : 'OPEN', id).run();
+  if (!res.meta.changes) throw new HttpError(404, 'NOT_FOUND', 'Report not found.');
+  return c.json({ ok: true, status: resolved ? 'RESOLVED' : 'OPEN' });
 });
 
 app.all('/api/*', (c) => c.json({ error: 'NOT_FOUND', message: 'API route not found.' }, 404));

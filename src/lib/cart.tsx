@@ -60,6 +60,18 @@ export function CartProvider({ children }: { children: ReactNode }) {
     } catch { /* storage may be full or blocked */ }
   }, [items, shopId, shopName]);
 
+  // Clear the cart when the user logs out so the next user on this device starts empty.
+  useEffect(() => {
+    const onLogout = () => {
+      setItems([]);
+      setShopId(null);
+      setShopName(null);
+      setSheetOpen(false);
+    };
+    window.addEventListener('br-logout', onLogout);
+    return () => window.removeEventListener('br-logout', onLogout);
+  }, []);
+
   // Keep multiple tabs of the same browser in sync.
   useEffect(() => {
     const onStorage = (e: StorageEvent) => {

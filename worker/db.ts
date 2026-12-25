@@ -1,4 +1,4 @@
-import type { Category } from '../shared/types';
+import { TERMS_VERSION, type Category } from '../shared/types';
 import { hashPassword, randomSalt } from './auth';
 import type { SqlDb, SqlPrepared } from './sql';
 
@@ -29,9 +29,11 @@ export const SCHEMA = [
     dob TEXT, state_code TEXT NOT NULL DEFAULT 'AP',
     password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
     google_sub TEXT, email TEXT, picture TEXT,
-    terms_accepted_at BIGINT, age_confirmed INTEGER NOT NULL DEFAULT 0,
+    terms_accepted_at BIGINT, terms_version TEXT, age_confirmed INTEGER NOT NULL DEFAULT 0,
     blocked INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL
   )`,
+  `ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version TEXT`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users (lower(email)) WHERE email IS NOT NULL`,
   `CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
@@ -143,6 +145,8 @@ export const SCHEMA = [
      AND OLD.status NOT IN ('REJECTED','CANCELLED','RETURNED','DELIVERED'))
    EXECUTE FUNCTION trg_restock_fn()`,
   ...TABLES.map((table) => `ALTER TABLE ${table} ENABLE ROW LEVEL SECURITY`),
+  // Users who accepted the current rules before terms_version existed keep access.
+  `UPDATE users SET terms_version = '${TERMS_VERSION}' WHERE terms_version IS NULL AND terms_accepted_at IS NOT NULL`,
 ];
 
 export const SHOP_COLORS = ['#5B2A86', '#0F766E', '#B45309', '#9F1239', '#1D4ED8', '#7C3AED'];

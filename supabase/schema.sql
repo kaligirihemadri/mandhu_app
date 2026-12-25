@@ -10,9 +10,13 @@ CREATE TABLE IF NOT EXISTS users (
     dob TEXT, state_code TEXT NOT NULL DEFAULT 'AP',
     password_salt TEXT NOT NULL, password_hash TEXT NOT NULL,
     google_sub TEXT, email TEXT, picture TEXT,
-    terms_accepted_at BIGINT, age_confirmed INTEGER NOT NULL DEFAULT 0,
+    terms_accepted_at BIGINT, terms_version TEXT, age_confirmed INTEGER NOT NULL DEFAULT 0,
     blocked INTEGER NOT NULL DEFAULT 0, created_at BIGINT NOT NULL
   );
+
+ALTER TABLE users ADD COLUMN IF NOT EXISTS terms_version TEXT;
+
+UPDATE users SET terms_version = 'v1' WHERE terms_version IS NULL AND terms_accepted_at IS NOT NULL;
 
 CREATE TABLE IF NOT EXISTS sessions (
     token_hash TEXT PRIMARY KEY, user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
@@ -126,6 +130,8 @@ CREATE TABLE IF NOT EXISTS problem_reports (
   );
 
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
+
+CREATE UNIQUE INDEX IF NOT EXISTS idx_users_email ON users(lower(email)) WHERE email IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION trg_restock_fn() RETURNS trigger AS $$
    BEGIN

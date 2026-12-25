@@ -87,7 +87,7 @@ export function ProfilePage() {
     if (!shopPhotoInput || !licencePhotoInput) { show('Upload both the shop photo and licence photo.', 'warning'); return; }
     setShopSaving(true);
     try {
-      await api('/api/shop/profile', {
+      const res = await api<{ ok: boolean; status?: string }>('/api/shop/profile', {
         method: 'PATCH',
         body: {
           name: shopNameInput.trim(),
@@ -99,7 +99,7 @@ export function ProfilePage() {
           licencePhotoUrl: licencePhotoInput,
         },
       });
-      show('Shop profile saved.', 'success');
+      show(res.status === 'PENDING' ? 'Shop details saved. Waiting for admin approval.' : 'Shop profile saved.', 'success');
       await refresh();
       await loadShop();
     } catch (e: any) {

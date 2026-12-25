@@ -90,6 +90,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await api('/api/auth/logout', { method: 'POST', body: {} });
     } catch { /* clear local state anyway */ }
     setUser(null);
+    window.dispatchEvent(new Event('br-logout'));
   }, []);
 
   const value = useMemo<AuthState>(
