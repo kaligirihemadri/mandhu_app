@@ -9,10 +9,31 @@
     <meta name="apple-mobile-web-app-capable" content="yes" />
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
     <meta name="apple-mobile-web-app-title" content="Rapid Mandhu" />
-    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="manifest" href="/manifest.webmanifest" id="app-manifest" />
     <link rel="icon" type="image/svg+xml" href="/icons/icon.svg" />
     <link rel="apple-touch-icon" href="/icons/icon-192.png" />
     <title>Rapid Mandhu — Drinks at your door</title>
+    <script>
+      /* Set the correct app manifest before load so Chrome can offer the shop and driver install prompts. */
+      (function () {
+        var p = location.pathname;
+        var role = p.indexOf('/shop') === 0 ? 'shop' : p.indexOf('/rider') === 0 ? 'rider' : 'customer';
+        var apps = {
+          customer: { manifest: '/manifest-customer.webmanifest', title: 'Rapid Mandhu', theme: '#5B2A86', icon: '/icons/apple-touch-icon.png' },
+          shop: { manifest: '/manifest-shop.webmanifest', title: 'Rapid Mandhu Partner', theme: '#0F766E', icon: '/icons/shop-180.png' },
+          rider: { manifest: '/manifest-driver.webmanifest', title: 'Rapid Mandhu Driver', theme: '#1D4ED8', icon: '/icons/rider-180.png' }
+        };
+        var app = apps[role];
+        var link = document.getElementById('app-manifest');
+        if (link) link.setAttribute('href', app.manifest);
+        var title = document.querySelector('meta[name="apple-mobile-web-app-title"]');
+        if (title) title.setAttribute('content', app.title);
+        var theme = document.querySelector('meta[name="theme-color"]');
+        if (theme) theme.setAttribute('content', app.theme);
+        var touch = document.querySelector('link[rel="apple-touch-icon"]');
+        if (touch) touch.setAttribute('href', app.icon);
+      })();
+    </script>
   </head>
   <body>
     <div id="root"></div>

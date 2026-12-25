@@ -573,9 +573,9 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
 
             <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-line pt-4 text-xs">
               {!onboarding && <Link to={paths.register} className="font-bold text-brand underline underline-offset-2">Create {appRole} account</Link>}
-              {appRole !== 'customer' && <Link to={appRole === 'shop' ? '/customer' : '/shop/login'} className="font-bold text-brand underline underline-offset-2">Open {appRole === 'shop' ? 'customer' : 'shop'} app</Link>}
-              {appRole !== 'rider' && <Link to="/rider/login" className="font-bold text-brand underline underline-offset-2">Open driver app</Link>}
-              <Link to="/apps" className="inline-flex items-center gap-1 font-bold text-muted hover:text-brand"><Download size={13} /> Get all apps</Link>
+              {appRole !== 'customer' && <a href={appRole === 'shop' ? '/customer' : '/shop/login'} className="font-bold text-brand underline underline-offset-2">Open {appRole === 'shop' ? 'customer' : 'shop'} app</a>}
+              {appRole !== 'rider' && <a href="/rider/login" className="font-bold text-brand underline underline-offset-2">Open driver app</a>}
+              <a href="/apps" className="inline-flex items-center gap-1 font-bold text-muted hover:text-brand"><Download size={13} /> Get all apps</a>
             </div>
           </div>
 

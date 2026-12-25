@@ -13,7 +13,7 @@ export function AppsPage() {
       <header className="glass sticky top-0 z-20 border-b border-line">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4">
           <Link to="/apps" aria-label="Rapid Mandhu apps"><Logo compact /></Link>
-          <Link to="/customer" className="btn-secondary !min-h-10 px-3 text-xs">Log in <ArrowRight size={14} /></Link>
+          <a href="/customer" className="btn-secondary !min-h-10 px-3 text-xs">Log in <ArrowRight size={14} /></a>
         </div>
       </header>
 
@@ -63,9 +63,10 @@ export function AppsPage() {
                     </>
                   )}
                 </ul>
-                <Link to={meta.entry} className="btn-primary mt-4 w-full !min-h-[48px] text-sm">
+                {/* Full page load so the browser reads this app's own manifest and can install it. */}
+                <a href={meta.entry} className="btn-primary mt-4 w-full !min-h-[48px] text-sm">
                   <Icon size={17} /> Open {role === 'rider' ? 'Driver' : role === 'shop' ? 'Shop' : 'Customer'} app <ArrowRight size={15} />
-                </Link>
+                </a>
               </div>
             );
           })}

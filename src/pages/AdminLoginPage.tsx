@@ -115,9 +115,9 @@ export function AdminLoginPage() {
           </form>
 
           <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-line pt-4 text-xs">
-            <Link to="/customer" className="inline-flex items-center font-bold text-brand underline underline-offset-2">Customer app <ArrowRight size={13} /></Link>
-            <Link to="/shop/login" className="font-bold text-brand underline underline-offset-2">Wine shop app</Link>
-            <Link to="/rider/login" className="font-bold text-brand underline underline-offset-2">Driver app</Link>
+            <a href="/customer" className="inline-flex items-center font-bold text-brand underline underline-offset-2">Customer app <ArrowRight size={13} /></a>
+            <a href="/shop/login" className="font-bold text-brand underline underline-offset-2">Wine shop app</a>
+            <a href="/rider/login" className="font-bold text-brand underline underline-offset-2">Driver app</a>
           </div>
         </div>
         <p className="mt-4 text-center text-[11px] leading-relaxed text-muted">Admin accounts are created from the server settings. Contact the owner if you cannot log in.</p>
