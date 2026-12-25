@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react';
-import type { AuthConfig } from '../../shared/types';
+import { TERMS_VERSION, type AuthConfig } from '../../shared/types';
 import { api } from './api';
 
 const DEFAULT_CONFIG: AuthConfig = {
@@ -8,7 +8,7 @@ const DEFAULT_CONFIG: AuthConfig = {
   uploadsConfigured: false,
   upiId: '',
   demoSeeded: false,
-  termsVersion: 'v1',
+  termsVersion: TERMS_VERSION,
 };
 
 let cached: AuthConfig | null = null;

@@ -5,7 +5,7 @@ import type {
   Address, AdminOverview, Category, HomeData, Order, Product, RiderAvailableOrder,
   RiderOverview, Role, Shop, ShopOverview, User,
 } from '../shared/types';
-import { CATEGORIES } from '../shared/types';
+import { CATEGORIES, TERMS_VERSION } from '../shared/types';
 import { DEFAULT_CENTER, haversineKm, travelMins } from '../shared/geo';
 import { ensureDb, SHOP_COLORS } from './db';
 import {
@@ -209,8 +209,6 @@ const upiIdFromEnv = (env: Bindings) => {
   const value = (env.UPI_ID ?? '').trim();
   return /^[a-zA-Z0-9._-]{2,}@[a-zA-Z]{2,}$/.test(value) ? value : '';
 };
-const TERMS_VERSION = 'v1';
-
 function requireTerms(b: Record<string, any>) {
   if (b.acceptedTerms !== true || b.ageConfirmed !== true) {
     throw bad('TERMS_REQUIRED', 'Tick the 21+ age box and accept the Terms & Rules before you continue.');
@@ -856,21 +854,22 @@ app.get('/api/shop/overview', requireAuth, async (c) => {
   const dayStart = Date.parse(`${today}T00:00:00+05:30`);
   const dayEnd = dayStart + 24 * 60 * 60 * 1000;
   // Totals come from SQL over all orders, not from the 80-row display list.
+  const shopShareRate = 1 - SHOP_COMMISSION;
   const [statsRow, pendingRow] = await Promise.all([
     c.env.DB.prepare(
       `SELECT
          COUNT(*) FILTER (WHERE created_at >= ? AND created_at < ? AND status NOT IN ('REJECTED','CANCELLED')) AS today_orders,
          COALESCE(SUM(items_total) FILTER (WHERE status = 'DELIVERED' AND delivered_at >= ? AND delivered_at < ?), 0) AS today_sales,
-         COALESCE(SUM(FLOOR(items_total * 0.9 + 0.5)) FILTER (WHERE status = 'DELIVERED' AND delivered_at >= ? AND delivered_at < ?), 0) AS today_share,
+         COALESCE(SUM(FLOOR(items_total * ? + 0.5)) FILTER (WHERE status = 'DELIVERED' AND delivered_at >= ? AND delivered_at < ?), 0) AS today_share,
          COUNT(*) FILTER (WHERE status = 'PLACED') AS pending_count,
          COUNT(*) FILTER (WHERE status = 'ACCEPTED') AS preparing_count
        FROM orders WHERE shop_id = ?`,
-    ).bind(dayStart, dayEnd, dayStart, dayEnd, dayStart, dayEnd, shop.id).first<any>(),
+    ).bind(dayStart, dayEnd, dayStart, dayEnd, shopShareRate, dayStart, dayEnd, shop.id).first<any>(),
     c.env.DB.prepare(
-      `SELECT COALESCE(SUM(FLOOR(o.items_total * 0.9 + 0.5)), 0) AS pending
+      `SELECT COALESCE(SUM(FLOOR(o.items_total * ? + 0.5)), 0) AS pending
        FROM ledger l JOIN orders o ON o.id = l.order_id
        WHERE o.shop_id = ? AND o.status = 'DELIVERED' AND l.settled = 0`,
-    ).bind(shop.id).first<any>(),
+    ).bind(shopShareRate, shop.id).first<any>(),
   ]);
 
   const data: ShopOverview = {

@@ -1,7 +1,6 @@
 import { useEffect } from 'react';
 import { ScrollText, X } from 'lucide-react';
-
-export const AGREEMENT_VERSION = 'v1';
+import { TERMS_VERSION } from '../../shared/types';
 
 export const USER_AGREEMENT: { title: string; body: string }[] = [
   {
@@ -66,7 +65,7 @@ export function UserAgreementModal({ open, onClose }: { open: boolean; onClose: 
             <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-2xl bg-brand-soft text-brand"><ScrollText size={20} /></span>
             <div>
               <h2 className="font-display text-lg font-extrabold leading-tight">User Agreement</h2>
-              <p className="text-[11px] text-muted">Rapid Mandhu · Terms, rules and privacy · {AGREEMENT_VERSION}</p>
+              <p className="text-[11px] text-muted">Rapid Mandhu · Terms, rules and privacy · {TERMS_VERSION}</p>
             </div>
           </div>
           <button

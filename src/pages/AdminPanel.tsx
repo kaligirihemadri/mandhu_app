@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import {
   Ban, BadgeCheck, Building2, CalendarOff, CircleDollarSign, ClipboardList, Clock, Eye, FileWarning,
   LayoutDashboard, LogOut, Package, RefreshCw, ShieldCheck, ShoppingBag, Store, Tag, Users, Wallet,
-  Bike, Plus, X,
+  Bike, Plus, Undo2, X,
 } from 'lucide-react';
 import type { LucideIcon } from 'lucide-react';
 import type { AdminOverview, Order, OrderStatus, Role, StateRules } from '../../shared/types';
@@ -550,7 +550,7 @@ export function AdminPanel() {
                                   <span className={`badge ${o.settled ? 'bg-success-soft text-success' : 'bg-warn-soft text-warn'}`}>{o.settled ? 'Settled' : 'Not settled'}</span>
                                   {o.settled ? (
                                     <button disabled={busy !== null} onClick={() => settleOrder(o.id, false)} className="btn-secondary !min-h-9 px-3 text-xs">
-                                      {busy === `settle-${o.id}` ? <Spinner className="h-4 w-4" /> : <X size={14} />} Undo settled
+                                      {busy === `settle-${o.id}` ? <Spinner className="h-4 w-4" /> : <Undo2 size={14} />} Undo settled
                                     </button>
                                   ) : (
                                     <button disabled={busy !== null} onClick={() => settleOrder(o.id, true)} className="btn-secondary !min-h-9 px-3 text-xs">

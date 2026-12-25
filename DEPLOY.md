@@ -1,6 +1,6 @@
-# Deploy BottleRoute with Supabase, Vercel and Render
+# Deploy Rapid Mandhu with Supabase, Vercel and Render
 
-BottleRoute uses:
+Rapid Mandhu uses:
 
 - **Supabase Postgres** for the database (with Row Level Security ON for every table).
 - **Supabase Auth** for Google login (customer and wine shop apps).

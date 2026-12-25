@@ -395,6 +395,8 @@ export const ROLE_HOME: Record<Role, string> = {
   admin: '/admin',
 };
 
+export const TERMS_VERSION = 'v1';
+
 export interface AuthConfig {
   googleClientId: string;
   googleConfigured: boolean;
