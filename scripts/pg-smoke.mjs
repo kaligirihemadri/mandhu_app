@@ -38,6 +38,28 @@ const mock = http.createServer((req, res) => {
         }));
         return;
       }
+      if (body.id_token === 'valid-google-token-rider') {
+        res.end(JSON.stringify({
+          access_token: 'mock-access-rider',
+          user: {
+            id: 'sb-rider-1',
+            email: 'rider.test@example.com',
+            user_metadata: { full_name: 'Pending Rider' },
+          },
+        }));
+        return;
+      }
+      if (body.id_token === 'valid-google-token-link') {
+        res.end(JSON.stringify({
+          access_token: 'mock-access-link',
+          user: {
+            id: 'sb-link-1',
+            email: 'link.user@example.com',
+            user_metadata: { full_name: 'Linked Customer' },
+          },
+        }));
+        return;
+      }
       res.end(JSON.stringify({
         access_token: 'mock-access',
         user: {
@@ -144,6 +166,19 @@ try {
     const again = await anon.req('/api/auth/google', { method: 'POST', body: { credential: 'good-token' } });
     assert('linked Google user logs in directly', again.status === 200 && again.data.user?.id === done.data.user.id, JSON.stringify(again.data));
 
+    const linkClient = client();
+    const linkStart = await linkClient.req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-link' } });
+    const linkDone = await linkClient.req('/api/auth/google/complete', {
+      method: 'POST',
+      body: {
+        pendingToken: linkStart.data?.pendingToken, role: 'customer', name: 'Linked Customer', phone: '9000000001',
+        acceptedTerms: true, ageConfirmed: true, dob: '1995-01-01',
+      },
+    });
+    assert('Google signup does not auto-link an existing phone account', linkDone.status === 409 && linkDone.data?.error === 'PHONE_EXISTS' && Boolean(linkDone.data?.message), `${linkDone.status} ${JSON.stringify(linkDone.data)}`);
+    const linkMe = await linkClient.req('/api/auth/me');
+    assert('failed phone link does not create a session', linkMe.status === 401, `${linkMe.status}`);
+
     const addr = await cust.req('/api/addresses', { method: 'POST', body: { label: 'Home', line: 'Flat 1, Test Street, Madhapur', landmark: 'Metro', lat: 17.448, lng: 78.391 } });
     assert('customer adds address', addr.status === 200 && addr.data.addresses.length === 1 && addr.data.addresses[0].isDefault === true, JSON.stringify(addr.data));
 
@@ -186,8 +221,13 @@ try {
     assert('seeded rider login works', riderLogin.status === 200 && riderLogin.data.user.role === 'rider', JSON.stringify(riderLogin.data));
     const claim = await riderClient.req(`/api/rider/orders/${order.data.orderId}/claim`, { method: 'POST', body: {} });
     assert('rider claims order', claim.status === 200 && claim.data.order.status === 'RIDER_ASSIGNED', JSON.stringify(claim.data));
+    const offlineMidTrip = await riderClient.req('/api/rider/status', { method: 'PATCH', body: { isOnline: false } });
+    assert('rider cannot go offline during an active delivery', offlineMidTrip.status === 409 && offlineMidTrip.data?.error === 'ACTIVE_ORDER', `${offlineMidTrip.status} ${JSON.stringify(offlineMidTrip.data)}`);
     const pickup = await riderClient.req(`/api/rider/orders/${order.data.orderId}/pickup`, { method: 'POST', body: {} });
     assert('rider picks up order', pickup.status === 200 && pickup.data.order.status === 'PICKED_UP', JSON.stringify(pickup.data));
+    const locPost = await riderClient.req('/api/rider/location', { method: 'POST', body: { lat: 17.445, lng: 78.388 } });
+    const trackLoc = await cust.req(`/api/orders/${order.data.orderId}`);
+    assert('rider live location saved and visible to customer', locPost.status === 200 && locPost.data?.updated === true && trackLoc.data?.order?.rider?.lat === 17.445 && trackLoc.data?.order?.rider?.lng === 78.388, JSON.stringify(locPost.data));
     const arrive = await riderClient.req(`/api/rider/orders/${order.data.orderId}/arrive`, { method: 'POST', body: {} });
     assert('rider arrives', arrive.status === 200 && arrive.data.order.status === 'ARRIVED', JSON.stringify(arrive.data));
 
@@ -220,15 +260,39 @@ try {
     assert('admin saves state rules', rules.status === 200 && rules.data.rules.minAge === 21, JSON.stringify(rules.data));
     const dry = await admin.req('/api/admin/dry-days', { method: 'POST', body: { day: '2027-01-26' } });
     assert('admin adds dry day (ON CONFLICT)', dry.status === 200 && dry.data.rules.dryDays.includes('2027-01-26'), JSON.stringify(dry.data));
+    const preSettle = await shopClient.req('/api/shop/overview');
+    const settle = await admin.req(`/api/admin/orders/${order.data.orderId}/settle`, { method: 'POST', body: {} });
+    const postSettle = await shopClient.req('/api/shop/overview');
+    const settledOrder = await admin.req(`/api/orders/${order.data.orderId}`);
+    assert(
+      'admin settles delivered order and shop pending settlement clears',
+      settle.status === 200 && settledOrder.data?.order?.settled === true && preSettle.data.stats.pendingSettlement > postSettle.data.stats.pendingSettlement,
+      `status=${settle.status} pre=${preSettle.data?.stats?.pendingSettlement} post=${postSettle.data?.stats?.pendingSettlement}`,
+    );
+    const unsettle = await admin.req(`/api/admin/orders/${order.data.orderId}/settle`, { method: 'POST', body: { settled: false } });
+    const unsettledOrder = await admin.req(`/api/orders/${order.data.orderId}`);
+    assert('admin can undo settlement', unsettle.status === 200 && unsettledOrder.data?.order?.settled === false, JSON.stringify(unsettle.data));
+    const settleBad = await admin.req(`/api/admin/orders/${cancelOrder.data.orderId}/settle`, { method: 'POST', body: {} });
+    assert('settle rejects non-delivered orders', settleBad.status === 409, `${settleBad.status} ${JSON.stringify(settleBad.data)}`);
 
     const brand = await shopClient.req('/api/shop/brands', { method: 'POST', body: { name: 'royal stag', category: 'whisky' } });
     assert('brand lookup is case-insensitive in Postgres', brand.status === 200 && brand.data.brand.id === 'b-royal-stag', JSON.stringify(brand.data));
+    assert('already approved brand goes live right away', brand.data?.pending === false && brand.data?.brand?.approved === true, JSON.stringify(brand.data));
+    const newBrand = await shopClient.req('/api/shop/brands', { method: 'POST', body: { name: 'Test Reserve', category: 'whisky' } });
+    const pendingProduct = await shopClient.req('/api/shop/products', { method: 'POST', body: { brandId: newBrand.data?.brand?.id, sizeMl: 750, mrp: 900, price: 850, stock: 5 } });
+    assert(
+      'new brand waits for admin approval and cannot be sold yet',
+      newBrand.status === 200 && newBrand.data?.pending === true && newBrand.data?.brand?.approved === false && pendingProduct.status === 400,
+      `${newBrand.status}/${newBrand.data?.pending}/${pendingProduct.status} ${JSON.stringify(pendingProduct.data)}`,
+    );
+    const approveBrand = await admin.req('/api/admin/approve', { method: 'POST', body: { kind: 'brand', id: newBrand.data.brand.id, status: 'APPROVED' } });
+    const approvedProduct = await shopClient.req('/api/shop/products', { method: 'POST', body: { brandId: newBrand.data.brand.id, sizeMl: 750, mrp: 900, price: 850, stock: 5 } });
+    assert('admin approves brand and shop can add its bottle', approveBrand.status === 200 && approvedProduct.status === 200, `${approveBrand.status}/${approvedProduct.status} ${JSON.stringify(approvedProduct.data).slice(0, 200)}`);
+    const wrongCloud = await shopClient.req('/api/shop/profile', { method: 'PATCH', body: { photoUrl: 'https://res.cloudinary.com/other/image/upload/v1/bottleroute/shop/x.jpg' } });
+    assert('shop photo must come from our Cloudinary cloud', wrongCloud.status === 400 && wrongCloud.data?.error === 'BAD_SHOP_PHOTO', `${wrongCloud.status} ${JSON.stringify(wrongCloud.data)}`);
 
-    const guest = client();
-    const token = await guest.req('/api/uploads/signup-token', { method: 'POST', body: { role: 'shop' } });
-    const sign = await guest.req('/api/uploads/sign', { method: 'POST', body: { kind: 'shop', signupToken: token.data.token } });
-    const reuse = await guest.req('/api/uploads/sign', { method: 'POST', body: { kind: 'shop', signupToken: token.data.token } });
-    assert('signup upload token signs once then fails', sign.status === 200 && Boolean(sign.data.signature) && reuse.status === 401, `${sign.status}/${reuse.status}`);
+    const guestSign = await client().req('/api/uploads/sign', { method: 'POST', body: { kind: 'shop' } });
+    assert('photo upload signing rejects guests without a Google signup session', guestSign.status === 401, `${guestSign.status} ${JSON.stringify(guestSign.data)}`);
   }
   child.kill('SIGTERM');
   await new Promise((r) => setTimeout(r, 500));
@@ -279,12 +343,14 @@ try {
 
     // Verify Fix 2: new rider signup starts PENDING and cannot go online until admin approves.
     const newRider = client(base2);
-    const riderReg = await newRider.req('/api/auth/register', {
+    const riderGoogle = await newRider.req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-rider' } });
+    const riderReg = await newRider.req('/api/auth/google/complete', {
       method: 'POST',
       body: {
-        name: 'Pending Rider', phone: '9333300001', password: 'Password123', role: 'rider',
+        pendingToken: riderGoogle.data?.pendingToken, role: 'rider', name: 'Pending Rider', phone: '9333300001',
         vehicleType: 'Bike', vehicleNo: 'TS09 ZZ 1111', dlNo: 'DL-TS-2026-11111',
         photoUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/rider/test.jpg',
+        dlPhotoUrl: 'https://res.cloudinary.com/demo/image/upload/v1/bottleroute/dl/test.jpg',
         acceptedTerms: true, ageConfirmed: true,
       },
     });
@@ -298,6 +364,8 @@ try {
     const approveRider = await prodAdmin.req('/api/admin/approve', { method: 'POST', body: { kind: 'rider', id: riderReg.data.user.id, status: 'APPROVED' } });
     const riderOnlineAfter = await newRider.req('/api/rider/status', { method: 'PATCH', body: { isOnline: true } });
     assert('approved rider can go online', approveRider.status === 200 && riderOnlineAfter.status === 200 && riderOnlineAfter.data?.isOnline === true);
+    const riderAgain = await client(base2).req('/api/auth/google', { method: 'POST', body: { credential: 'valid-google-token-rider' } });
+    assert('rider logs in directly on the next Google login', riderAgain.status === 200 && riderAgain.data?.user?.id === riderReg.data?.user?.id, JSON.stringify(riderAgain.data));
 
     // Verify Fix 2: new shop Google signup starts PENDING and cannot open until admin approves.
     const newShop = client(base2);

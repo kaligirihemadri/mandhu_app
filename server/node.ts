@@ -12,4 +12,4 @@ serve({
   hostname: '0.0.0.0',
 });
 
-console.log(`BottleRoute server listening on http://0.0.0.0:${port}`);
+console.log(`Rapid Mandhu server listening on http://0.0.0.0:${port}`);

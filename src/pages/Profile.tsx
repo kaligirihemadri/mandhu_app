@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import {
-  Bike, Delete, Info, LocateFixed, LogOut, MapPin, Plus, ShieldCheck, Store, Trash2, UserRound,
+  Bike, Info, LocateFixed, LogOut, MapPin, Plus, ShieldCheck, Store, Trash2, UserRound,
 } from 'lucide-react';
 import type { Address, HomeData, ShopOverview } from '../../shared/types';
 import { money, ROLE_HOME } from '../../shared/types';
@@ -231,7 +231,7 @@ export function ProfilePage() {
                 )}
                 <p className="flex items-start gap-2 rounded-2xl bg-page/70 px-3.5 py-3 text-[11px] leading-relaxed text-muted">
                   <ShieldCheck size={14} className="mt-0.5 shrink-0 text-brand" />
-                  Your role and account status are set by BottleRoute. You cannot change them here.
+                  Your role and account status are set by Rapid Mandhu. You cannot change them here.
                 </p>
               </div>
             </div>
@@ -359,9 +359,9 @@ export function ProfilePage() {
             )}
 
             <div className="card p-4 lg:p-5">
-              <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Info size={19} className="text-brand" /> About BottleRoute</h3>
+              <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Info size={19} className="text-brand" /> About Rapid Mandhu</h3>
               <ul className="mt-3 space-y-2.5 text-sm leading-relaxed text-ink/75">
-                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Shops, licence numbers and orders are checked by BottleRoute before delivery in your area.</li>
+                <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Shops, licence numbers and orders are checked by Rapid Mandhu before delivery in your area.</li>
                 <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Pay cash or UPI at the door. Pay only after the rider checks your ID.</li>
                 <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Rider location updates only while the rider app is open and the screen stays on.</li>
                 <li className="flex gap-2.5"><span className="mt-1.5 h-1.5 w-1.5 shrink-0 rounded-full bg-brand" /> Never share your delivery code before the ID check and payment. Do not drink and drive.</li>

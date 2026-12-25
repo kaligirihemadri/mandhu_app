@@ -19,7 +19,7 @@ type Env = {
 const TABLES = [
   'users', 'sessions', 'state_rules', 'dry_days', 'shops', 'riders', 'oauth_pending',
   'brands', 'products', 'addresses', 'orders', 'order_items', 'delivery_codes', 'ledger',
-  'problem_reports', 'upload_tokens',
+  'problem_reports',
 ];
 
 export const SCHEMA = [
@@ -56,11 +56,12 @@ export const SCHEMA = [
   )`,
   `CREATE TABLE IF NOT EXISTS riders (
     user_id TEXT PRIMARY KEY REFERENCES users(id), vehicle_no TEXT NOT NULL, dl_no TEXT NOT NULL,
-    vehicle_type TEXT, photo_url TEXT,
+    vehicle_type TEXT, photo_url TEXT, dl_photo_url TEXT,
     is_online INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'PENDING'
       CHECK(status IN ('PENDING','APPROVED','BLOCKED')),
     lat DOUBLE PRECISION, lng DOUBLE PRECISION, last_seen BIGINT, created_at BIGINT NOT NULL
   )`,
+  `ALTER TABLE riders ADD COLUMN IF NOT EXISTS dl_photo_url TEXT`,
   `CREATE TABLE IF NOT EXISTS oauth_pending (
     token_hash TEXT PRIMARY KEY, google_sub TEXT NOT NULL, email TEXT NOT NULL,
     name TEXT NOT NULL, picture TEXT, expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
@@ -121,10 +122,6 @@ export const SCHEMA = [
     id TEXT PRIMARY KEY, order_id TEXT NOT NULL, user_id TEXT NOT NULL,
     category TEXT NOT NULL, note TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT 'OPEN', created_at BIGINT NOT NULL
-  )`,
-  `CREATE TABLE IF NOT EXISTS upload_tokens (
-    token_hash TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('shop','rider')),
-    expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
   )`,
   `CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL`,
   `CREATE OR REPLACE FUNCTION trg_restock_fn() RETURNS trigger AS $$
@@ -291,6 +288,12 @@ async function init(env: Env) {
        VALUES ('AP', 'Andhra Pradesh / Telangana', 21, 1, '00:00', '23:59', 3, 6)
        ON CONFLICT (state_code) DO NOTHING`,
     ),
+  ]);
+  // Remove expired login sessions and Google signup tokens.
+  const expiredAt = Date.now();
+  await env.DB.batch([
+    env.DB.prepare('DELETE FROM sessions WHERE expires_at < ?').bind(expiredAt),
+    env.DB.prepare('DELETE FROM oauth_pending WHERE expires_at < ?').bind(expiredAt),
   ]);
   await ensureAdmin(env);
   if (env.DEMO_SEED !== '1') {

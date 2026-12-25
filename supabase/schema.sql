@@ -42,11 +42,13 @@ CREATE TABLE IF NOT EXISTS shops (
 
 CREATE TABLE IF NOT EXISTS riders (
     user_id TEXT PRIMARY KEY REFERENCES users(id), vehicle_no TEXT NOT NULL, dl_no TEXT NOT NULL,
-    vehicle_type TEXT, photo_url TEXT,
+    vehicle_type TEXT, photo_url TEXT, dl_photo_url TEXT,
     is_online INTEGER NOT NULL DEFAULT 0, status TEXT NOT NULL DEFAULT 'PENDING'
       CHECK(status IN ('PENDING','APPROVED','BLOCKED')),
     lat DOUBLE PRECISION, lng DOUBLE PRECISION, last_seen BIGINT, created_at BIGINT NOT NULL
   );
+
+ALTER TABLE riders ADD COLUMN IF NOT EXISTS dl_photo_url TEXT;
 
 CREATE TABLE IF NOT EXISTS oauth_pending (
     token_hash TEXT PRIMARY KEY, google_sub TEXT NOT NULL, email TEXT NOT NULL,
@@ -123,11 +125,6 @@ CREATE TABLE IF NOT EXISTS problem_reports (
     status TEXT NOT NULL DEFAULT 'OPEN', created_at BIGINT NOT NULL
   );
 
-CREATE TABLE IF NOT EXISTS upload_tokens (
-    token_hash TEXT PRIMARY KEY, role TEXT NOT NULL CHECK(role IN ('shop','rider')),
-    expires_at BIGINT NOT NULL, created_at BIGINT NOT NULL
-  );
-
 CREATE UNIQUE INDEX IF NOT EXISTS idx_users_google_sub ON users(google_sub) WHERE google_sub IS NOT NULL;
 
 CREATE OR REPLACE FUNCTION trg_restock_fn() RETURNS trigger AS $$
@@ -179,8 +176,6 @@ ALTER TABLE delivery_codes ENABLE ROW LEVEL SECURITY;
 ALTER TABLE ledger ENABLE ROW LEVEL SECURITY;
 
 ALTER TABLE problem_reports ENABLE ROW LEVEL SECURITY;
-
-ALTER TABLE upload_tokens ENABLE ROW LEVEL SECURITY;
 
 INSERT INTO state_rules
   (state_code, state_name, min_age, delivery_enabled, open_time, close_time, max_spirit, max_beer)

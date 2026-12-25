@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft, Bike, CheckCircle2, Clock, KeyRound, MapPin, PackageCheck, Phone, ReceiptText,
-  RefreshCw, ShieldAlert, Store, TriangleAlert, XCircle,
+  RefreshCw, ShieldAlert, Store, XCircle,
 } from 'lucide-react';
 import type { Order, OrderRider, OrderStatus } from '../../shared/types';
 import { PAY_METHOD_LABELS, STATUS_HINTS, STATUS_LABELS, money } from '../../shared/types';
@@ -450,7 +450,7 @@ export function TrackPage() {
                 <QrCode value={upiLink(order.total, order.id, upiId)} size={210} />
               </div>
               <p className="mt-4 font-display text-3xl font-extrabold">{money(order.total)}</p>
-              <p className="mt-1 text-sm text-muted">BottleRoute · UPI at the door</p>
+              <p className="mt-1 text-sm text-muted">Rapid Mandhu · UPI at the door</p>
               <p className="mt-3 max-w-xs text-xs leading-relaxed text-muted">
                 Scan this QR and pay the exact amount. Pay only after the rider checks your ID. Show the payment screen to the rider.
               </p>

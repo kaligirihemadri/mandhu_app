@@ -1,6 +1,6 @@
 {
-  "name": "BottleRoute Driver — Delivery app",
-  "short_name": "BottleRoute Driver",
+  "name": "Rapid Mandhu Driver — Delivery app",
+  "short_name": "Rapid Mandhu Driver",
   "description": "Driver app: go online, claim packed orders, navigate to the shop and customer and track your earnings.",
   "id": "/driver-app",
   "start_url": "/rider",

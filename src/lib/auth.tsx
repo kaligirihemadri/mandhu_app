@@ -1,12 +1,12 @@
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
-import type { AuthResponse, GoogleStartResponse, Role, User } from '../../shared/types';
+import type { AuthResponse, GoogleStartResponse, User } from '../../shared/types';
 import { api } from './api';
 
-export interface RegisterPayload {
+export interface GoogleCompletePayload {
+  pendingToken: string;
+  role: 'customer' | 'shop' | 'rider';
   name: string;
   phone: string;
-  password: string;
-  role: Role;
   acceptedTerms: boolean;
   ageConfirmed: boolean;
   dob?: string;
@@ -21,31 +21,13 @@ export interface RegisterPayload {
   vehicleType?: string;
   vehicleNo?: string;
   dlNo?: string;
-}
-
-export interface GoogleCompletePayload {
-  pendingToken: string;
-  role: 'customer' | 'shop';
-  name: string;
-  phone: string;
-  acceptedTerms: boolean;
-  ageConfirmed: boolean;
-  dob?: string;
-  shopName?: string;
-  licenceNo?: string;
-  area?: string;
-  address?: string;
-  lat?: number;
-  lng?: number;
-  photoUrl?: string;
-  licencePhotoUrl?: string;
+  dlPhotoUrl?: string;
 }
 
 interface AuthState {
   user: User | null;
   loading: boolean;
   login: (phone: string, password: string) => Promise<User>;
-  register: (payload: RegisterPayload) => Promise<User>;
   startGoogle: (credential: string) => Promise<GoogleStartResponse>;
   completeGoogle: (payload: GoogleCompletePayload) => Promise<User>;
   acceptTerms: () => Promise<User>;
@@ -85,12 +67,6 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return res.user;
   }, []);
 
-  const register = useCallback(async (payload: RegisterPayload) => {
-    const res = await api<AuthResponse>('/api/auth/register', { method: 'POST', body: payload });
-    setUser(res.user);
-    return res.user;
-  }, []);
-
   const startGoogle = useCallback(async (credential: string) => {
     const res = await api<GoogleStartResponse>('/api/auth/google', { method: 'POST', body: { credential } });
     if (res.user) setUser(res.user);
@@ -117,8 +93,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const value = useMemo<AuthState>(
-    () => ({ user, loading, login, register, startGoogle, completeGoogle, acceptTerms, logout, refresh }),
-    [user, loading, login, register, startGoogle, completeGoogle, acceptTerms, logout, refresh],
+    () => ({ user, loading, login, startGoogle, completeGoogle, acceptTerms, logout, refresh }),
+    [user, loading, login, startGoogle, completeGoogle, acceptTerms, logout, refresh],
   );
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;
 }

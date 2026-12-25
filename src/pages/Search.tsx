@@ -22,8 +22,6 @@ export function SearchPage() {
     8000,
   );
 
-  const shopMap = useMemo(() => new Map((data?.shops ?? []).map((s) => [s.id, s])), [data]);
-
   const q = query.trim().toLowerCase();
   const matchedShops = useMemo(() => {
     if (!data) return [];

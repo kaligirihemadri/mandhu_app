@@ -2,6 +2,7 @@ import { useState, type ReactNode } from 'react';
 import { Check, FileText, LogOut, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../lib/auth';
 import { Logo } from './Logo';
+import { UserAgreementModal } from './UserAgreement';
 import { Spinner } from './ui';
 
 const RULES = [
@@ -38,8 +39,9 @@ export function AgreementGate() {
   const [terms, setTerms] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [showAgreement, setShowAgreement] = useState(false);
 
-  if (!user || user.termsAccepted) return null;
+  if (!user || user.termsAccepted || user.role === 'admin') return null;
 
   const submit = async () => {
     if (!age21 || !terms) {
@@ -84,9 +86,17 @@ export function AgreementGate() {
               I confirm that I am <strong>21 years or older</strong>.
             </ConsentTick>
             <ConsentTick checked={terms} onClick={() => { setTerms((v) => !v); setError(''); }}>
-              I accept the <strong>Terms &amp; Rules</strong>, <strong>Privacy Policy</strong> and age limits.
+              I accept the <strong>User Agreement</strong>, <strong>Terms &amp; Rules</strong>, <strong>Privacy Policy</strong> and age limits.
             </ConsentTick>
+            <button
+              type="button"
+              onClick={() => setShowAgreement(true)}
+              className="flex min-h-10 w-full items-center justify-center gap-2 rounded-2xl border border-line bg-white text-xs font-bold text-brand hover:bg-page"
+            >
+              <FileText size={14} /> Read user agreement
+            </button>
           </div>
+          <UserAgreementModal open={showAgreement} onClose={() => setShowAgreement(false)} />
 
           {error && <p className="mt-3 rounded-2xl bg-danger-soft px-4 py-3 text-sm font-semibold text-danger" role="alert">{error}</p>}
 

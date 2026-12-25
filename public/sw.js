@@ -1,4 +1,4 @@
-/* BottleRoute service worker: app shell cache. API data is always network-only. */
+/* Rapid Mandhu service worker: app shell cache. API data is always network-only. */
 const CACHE = 'bottleroute-shell-v2';
 const SHELL = [
   '/', '/index.html', '/manifest.webmanifest',

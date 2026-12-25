@@ -26,7 +26,7 @@ export function upiLink(amount: number, orderId: string, upiId: string): string 
   if (!id) return '';
   const params = new URLSearchParams({
     pa: id,
-    pn: 'BottleRoute',
+    pn: 'Rapid Mandhu',
     am: String(amount),
     cu: 'INR',
     tn: `Order ${orderId.slice(-6).toUpperCase()}`,

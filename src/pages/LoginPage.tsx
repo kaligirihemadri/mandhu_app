@@ -1,18 +1,19 @@
 import { useCallback, useEffect, useState, type FormEvent } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import {
-  ArrowRight, Bike, Eye, EyeOff, FileText, LockKeyhole, MailCheck, MapPin, ShieldCheck,
-  Smartphone, Sparkles, Store, UserRound, Download,
+  ArrowRight, Bike, Download, FileText, MapPin, ScrollText, ShieldCheck, Smartphone, Sparkles,
+  Store, UserRound,
 } from 'lucide-react';
 import type { AppRole, Role } from '../../shared/types';
 import { DEMO_ACCOUNTS, DEMO_PASSWORD, ROLE_HOME } from '../../shared/types';
-import { useAuth, type GoogleCompletePayload, type RegisterPayload } from '../lib/auth';
+import { useAuth, type GoogleCompletePayload } from '../lib/auth';
 import { useAuthConfig } from '../lib/config';
 import { useToast } from '../lib/toast';
 import { Logo } from '../components/Logo';
 import { InstallBanner } from '../components/InstallBanner';
 import { GoogleButton } from '../components/GoogleButton';
 import { ConsentTick } from '../components/AgreementGate';
+import { UserAgreementModal } from '../components/UserAgreement';
 import { ImageUpload } from '../components/ImageUpload';
 import { LocationPicker, type GeoPoint } from '../components/LocationPicker';
 import { Spinner } from '../components/ui';
@@ -32,7 +33,7 @@ const ROLE_CONTENT: Record<AppRole, {
     heading: 'Drinks at your door, in minutes.',
     sub: 'Order from a nearby wine shop, pay at the door and track your rider.',
     bullets: [
-      { icon: UserRound, text: 'Log in with Google and your mobile number' },
+      { icon: UserRound, text: 'Log in with Google in seconds' },
       { icon: MapPin, text: 'Track your rider on the map' },
       { icon: ShieldCheck, text: '21+ only. Show ID at the door' },
       { icon: Smartphone, text: 'Install the app on your phone' },
@@ -44,7 +45,7 @@ const ROLE_CONTENT: Record<AppRole, {
     heading: 'Manage your shop from your phone.',
     sub: 'Add your licence, shop address, location and photos. Update stock and accept orders.',
     bullets: [
-      { icon: UserRound, text: 'Log in with Google and your mobile number' },
+      { icon: UserRound, text: 'Log in with Google as a partner' },
       { icon: MapPin, text: 'Shop address and map location' },
       { icon: FileText, text: 'Licence number and photos' },
       { icon: Store, text: 'Stock and order queue' },
@@ -54,15 +55,26 @@ const ROLE_CONTENT: Record<AppRole, {
     label: 'Driver app',
     badge: 'Delivery partner · Driver app',
     heading: 'Deliver orders. Earn money.',
-    sub: 'Sign up with your vehicle and driving licence. Go online and pick up packed orders near you.',
+    sub: 'Sign up with Google, add your vehicle and driving licence. Go online and pick up packed orders near you.',
     bullets: [
-      { icon: Bike, text: 'Vehicle number and driving licence' },
-      { icon: MapPin, text: 'Live location and maps navigation' },
+      { icon: UserRound, text: 'Log in with Google and add your details' },
+      { icon: FileText, text: 'Vehicle number, DL and photos' },
       { icon: ShieldCheck, text: 'Check ID and payment at delivery' },
       { icon: Smartphone, text: 'Install the app on your phone' },
     ],
   },
 };
+
+function GoogleMark() {
+  return (
+    <svg width="18" height="18" viewBox="0 0 48 48" aria-hidden="true">
+      <path fill="#EA4335" d="M24 9.5c3.54 0 6.71 1.22 9.21 3.6l6.85-6.85C35.9 2.38 30.47 0 24 0 14.62 0 6.51 5.38 2.56 13.22l7.98 6.19C12.43 13.72 17.74 9.5 24 9.5z" />
+      <path fill="#4285F4" d="M46.98 24.55c0-1.57-.15-3.09-.38-4.55H24v9.02h12.94c-.58 2.96-2.26 5.48-4.78 7.18l7.73 6c4.51-4.18 7.09-10.36 7.09-17.65z" />
+      <path fill="#FBBC05" d="M10.53 28.59c-.48-1.45-.76-2.99-.76-4.59s.27-3.14.76-4.59l-7.98-6.19C.92 16.46 0 20.12 0 24c0 3.88.92 7.54 2.56 10.78l7.97-6.19z" />
+      <path fill="#34A853" d="M24 48c6.48 0 11.93-2.13 15.89-5.81l-7.73-6c-2.15 1.45-4.92 2.3-8.16 2.3-6.26 0-11.57-4.22-13.47-9.91l-7.98 6.19C6.51 42.62 14.62 48 24 48z" />
+    </svg>
+  );
+}
 
 const APP_ENTRY: Record<AppRole, { login: string; register: string }> = {
   customer: { login: '/customer', register: '/customer/register' },
@@ -116,32 +128,45 @@ function TermsTicks({
 }: {
   acceptedTerms: boolean; ageConfirmed: boolean; onTerms: () => void; onAge: () => void;
 }) {
+  const [showAgreement, setShowAgreement] = useState(false);
   return (
-    <div className="space-y-2 rounded-2xl border border-line bg-page/50 p-3">
-      <p className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-muted"><FileText size={14} className="text-brand" /> Age and rules</p>
-      <ConsentTick checked={ageConfirmed} onClick={onAge}>I am <strong>21 years or older</strong> and will show a valid government ID at the door.</ConsentTick>
-      <ConsentTick checked={acceptedTerms} onClick={onTerms}>I accept the <strong>Terms &amp; Rules</strong>, Privacy Policy and age limits.</ConsentTick>
-      <p className="text-[11px] leading-relaxed text-muted">
-        No sale to minors. Never drink and drive. Do not share your delivery code before the ID check and payment.
-      </p>
-    </div>
+    <>
+      <div className="space-y-2 rounded-2xl border border-line bg-page/50 p-3">
+        <div className="flex items-center justify-between gap-2">
+          <p className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wide text-muted">
+            <FileText size={14} className="text-brand" /> User agreement
+          </p>
+          <button
+            type="button"
+            onClick={() => setShowAgreement(true)}
+            className="inline-flex items-center gap-1 text-xs font-bold text-brand underline underline-offset-2"
+          >
+            <ScrollText size={13} /> Read agreement
+          </button>
+        </div>
+        <ConsentTick checked={ageConfirmed} onClick={onAge}>I am <strong>21 years or older</strong> and will show a valid government ID at the door.</ConsentTick>
+        <ConsentTick checked={acceptedTerms} onClick={onTerms}>I accept the <strong>User Agreement</strong>, Terms &amp; Rules and Privacy Policy.</ConsentTick>
+        <p className="text-[11px] leading-relaxed text-muted">
+          No sale to minors. Never drink and drive. Do not share your delivery code before the ID check and payment.
+        </p>
+      </div>
+      <UserAgreementModal open={showAgreement} onClose={() => setShowAgreement(false)} />
+    </>
   );
 }
 
 export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRole: AppRole }) {
-  const { user, loading, login, register, startGoogle, completeGoogle, logout } = useAuth();
+  const { user, loading, login, startGoogle, completeGoogle } = useAuth();
   const { config, loading: configLoading } = useAuthConfig();
   const { show } = useToast();
   const navigate = useNavigate();
 
-  const isRider = appRole === 'rider';
   const content = ROLE_CONTENT[appRole];
   const paths = APP_ENTRY[appRole];
   const RoleIcon = ROLE_ICON[appRole];
 
   const [name, setName] = useState('');
   const [phone, setPhone] = useState('');
-  const [password, setPassword] = useState('');
   const [dob, setDob] = useState('');
   const [shopName, setShopName] = useState('');
   const [licenceNo, setLicenceNo] = useState('');
@@ -154,9 +179,9 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
   const [vehicleNo, setVehicleNo] = useState('');
   const [dlNo, setDlNo] = useState('');
   const [riderPhoto, setRiderPhoto] = useState('');
+  const [dlPhoto, setDlPhoto] = useState('');
   const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [ageConfirmed, setAgeConfirmed] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
   const [pending, setPending] = useState<{ token: string; profile: { name: string; email: string; picture?: string | null } } | null>(null);
   const [busy, setBusy] = useState(false);
   const [demoBusy, setDemoBusy] = useState<Role | null>(null);
@@ -196,97 +221,65 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
 
   const handleGoogleError = useCallback((message: string) => setError(message), []);
 
-  const googleFlow = !isRider && config.googleConfigured;
   const onboarding = Boolean(pending);
-  const effectiveMode: 'login' | 'register' = onboarding ? 'register' : mode;
-  const showPasswordForm = effectiveMode === 'login' || isRider || !config.googleConfigured;
-  const showName = effectiveMode === 'register';
-  const showPhone = effectiveMode === 'login' || showPasswordForm || onboarding;
-  const showSignupDetails = effectiveMode === 'register' && (showPasswordForm || onboarding);
   const demo = DEMO_ACCOUNTS.find((a) => a.role === appRole);
+  const googleLabel = mode === 'register' ? 'Sign up with Google' : 'Continue with Google';
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     setError('');
+    if (!onboarding || !pending) return;
 
-    if (effectiveMode === 'login') {
-      setBusy(true);
-      try {
-        await login(phone.trim(), password);
-      } catch (err: any) {
-        setError(err?.message ?? 'Something went wrong. Please try again.');
-      } finally {
-        setBusy(false);
-      }
-      return;
-    }
-
-    if (!showPasswordForm && !onboarding) {
-      setError('Use Continue with Google to create your account.');
-      return;
-    }
     if (!acceptedTerms || !ageConfirmed) {
-      setError('Tick the 21+ age box and accept the Terms & Rules before you continue.');
+      setError('Tick the 21+ age box and accept the User Agreement before you continue.');
+      return;
+    }
+    if (name.trim().length < 2) {
+      setError('Enter your full name.');
       return;
     }
     if (!/^[6-9]\d{9}$/.test(phone.trim())) {
       setError('Enter a valid 10-digit mobile number.');
       return;
     }
+    if (appRole === 'customer' && !dob) {
+      setError('Select your date of birth.');
+      return;
+    }
     if (appRole === 'shop') {
       if (!coords) { setError('Allow location access so we can save your shop location.'); return; }
       if (!shopPhoto || !licencePhoto) { setError('Upload both a real shop photo and your excise licence photo.'); return; }
     }
-    if (appRole === 'rider' && !riderPhoto) {
-      setError('Upload a clear photo of yourself.');
-      return;
+    if (appRole === 'rider') {
+      if (!vehicleNo.trim() || !dlNo.trim()) { setError('Enter your vehicle number and driving licence number.'); return; }
+      if (!riderPhoto) { setError('Upload a clear photo of yourself.'); return; }
+      if (!dlPhoto) { setError('Upload a photo of your driving licence.'); return; }
     }
 
     setBusy(true);
     try {
-      if (onboarding && pending && (appRole === 'customer' || appRole === 'shop')) {
-        const payload: GoogleCompletePayload = {
-          pendingToken: pending.token,
-          role: appRole,
-          name: name.trim(),
-          phone: phone.trim(),
-          acceptedTerms,
-          ageConfirmed,
-          ...(appRole === 'customer' ? { dob } : {}),
-          ...(appRole === 'shop'
-            ? {
-                shopName: shopName.trim(), licenceNo: licenceNo.trim(), area: area.trim(), address: address.trim(),
-                lat: coords!.lat, lng: coords!.lng, photoUrl: shopPhoto, licencePhotoUrl: licencePhoto,
-              }
-            : {}),
-        };
-        await completeGoogle(payload);
-        if (appRole === 'shop') show('Shop account created. Waiting for admin approval.', 'success');
-        else show('Account created.', 'success');
-      } else {
-        const payload: RegisterPayload = {
-          name: name.trim(),
-          phone: phone.trim(),
-          password,
-          role: appRole,
-          acceptedTerms,
-          ageConfirmed,
-          ...(appRole === 'customer' ? { dob } : {}),
-          ...(appRole === 'shop'
-            ? {
-                shopName: shopName.trim(), licenceNo: licenceNo.trim(), area: area.trim(), address: address.trim(),
-                lat: coords?.lat, lng: coords?.lng, photoUrl: shopPhoto, licencePhotoUrl: licencePhoto,
-              }
-            : {}),
-          ...(appRole === 'rider'
-            ? { vehicleType, vehicleNo: vehicleNo.trim().toUpperCase(), dlNo: dlNo.trim().toUpperCase(), photoUrl: riderPhoto }
-            : {}),
-        };
-        const next = await register(payload);
-        if (next.role === 'shop') show('Shop account created. Waiting for admin approval.', 'success');
-        else if (next.role === 'rider') show('Driver account created. Waiting for admin approval.', 'success');
-        else show('Account created.', 'success');
-      }
+      const payload: GoogleCompletePayload = {
+        pendingToken: pending.token,
+        role: appRole,
+        name: name.trim(),
+        phone: phone.trim(),
+        acceptedTerms,
+        ageConfirmed,
+        ...(appRole === 'customer' ? { dob } : {}),
+        ...(appRole === 'shop'
+          ? {
+              shopName: shopName.trim(), licenceNo: licenceNo.trim(), area: area.trim(), address: address.trim(),
+              lat: coords!.lat, lng: coords!.lng, photoUrl: shopPhoto, licencePhotoUrl: licencePhoto,
+            }
+          : {}),
+        ...(appRole === 'rider'
+          ? { vehicleType, vehicleNo: vehicleNo.trim().toUpperCase(), dlNo: dlNo.trim().toUpperCase(), photoUrl: riderPhoto, dlPhotoUrl: dlPhoto }
+          : {}),
+      };
+      const next = await completeGoogle(payload);
+      if (next.role === 'shop' && next.status === 'PENDING') show('Shop account created. Waiting for admin approval.', 'success');
+      else if (next.role === 'rider' && next.status === 'PENDING') show('Driver account created. Waiting for admin approval.', 'success');
+      else show('Logged in.', 'success');
     } catch (err: any) {
       if (err?.code === 'GOOGLE_SESSION_EXPIRED') setPending(null);
       setError(err?.message ?? 'Something went wrong. Please try again.');
@@ -316,21 +309,19 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
 
   const heading = onboarding
     ? 'Finish your account'
-    : effectiveMode === 'register'
+    : mode === 'register'
       ? appRole === 'shop' ? 'Register your wine shop' : appRole === 'rider' ? 'Create your driver account' : 'Create your customer account'
       : `${content.label} login`;
 
   const subheading = onboarding
-    ? 'Google is verified. Add your mobile number and the remaining details.'
-    : effectiveMode === 'register'
+    ? 'Google is verified. Add your mobile number and the remaining details to continue.'
+    : mode === 'register'
       ? appRole === 'shop'
-        ? 'Add your shop address, location, licence and photos.'
+        ? 'Sign up with Google, then add your shop address, licence and photos.'
         : appRole === 'rider'
-          ? 'Add your vehicle, driving licence and photo.'
-          : 'Sign up with Google and add your mobile number.'
-      : appRole === 'rider'
-        ? 'Log in with your mobile number and password. New here? Create an account below.'
-        : 'Log in with Google, or use your mobile number and password.';
+          ? 'Sign up with Google, then add your vehicle, driving licence and photos.'
+          : 'Sign up with Google, then add your mobile number and date of birth.'
+      : 'Continue with Google to log in or create your account. Returning users go straight in.';
 
   return (
     <div className="min-h-dvh bg-page lg:grid lg:grid-cols-[1.05fr_0.95fr] lg:bg-white">
@@ -353,10 +344,10 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
           <div className="card p-5 sm:p-6 lg:p-8">
             {!onboarding && (
               <div className="grid grid-cols-2 gap-1 rounded-2xl bg-page p-1">
-                <Link to={paths.login} className={`flex min-h-11 items-center justify-center rounded-xl text-sm font-bold transition ${effectiveMode === 'login' ? 'bg-white text-brand shadow-sm' : 'text-muted hover:text-ink'}`}>
+                <Link to={paths.login} className={`flex min-h-11 items-center justify-center rounded-xl text-sm font-bold transition ${mode === 'login' ? 'bg-white text-brand shadow-sm' : 'text-muted hover:text-ink'}`}>
                   Log in
                 </Link>
-                <Link to={paths.register} className={`flex min-h-11 items-center justify-center rounded-xl text-sm font-bold transition ${effectiveMode === 'register' ? 'bg-white text-brand shadow-sm' : 'text-muted hover:text-ink'}`}>
+                <Link to={paths.register} className={`flex min-h-11 items-center justify-center rounded-xl text-sm font-bold transition ${mode === 'register' ? 'bg-white text-brand shadow-sm' : 'text-muted hover:text-ink'}`}>
                   Create account
                 </Link>
               </div>
@@ -368,20 +359,30 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
             </div>
             <p className="mt-1.5 text-sm leading-relaxed text-muted">{subheading}</p>
 
-            {/* Google login for customer and shop */}
-            {!isRider && config.googleConfigured && !onboarding && (
+            {/* Continue with Google for customer, shop and rider */}
+            {!onboarding && (
               <div className="mt-5">
-                <GoogleButton clientId={config.googleClientId} onCredential={handleGoogleCredential} onError={handleGoogleError} disabled={busy || demoBusy !== null} label={effectiveMode === 'register' ? 'Sign up with Google' : 'Log in with Google'} />
+                {config.googleConfigured ? (
+                  <GoogleButton
+                    clientId={config.googleClientId}
+                    onCredential={handleGoogleCredential}
+                    onError={handleGoogleError}
+                    disabled={busy || demoBusy !== null}
+                    label={googleLabel}
+                  />
+                ) : (
+                  <button
+                    type="button"
+                    disabled={busy || demoBusy !== null}
+                    onClick={() => setError('Google login is not available right now. Try again later.')}
+                    className="flex min-h-[48px] w-full items-center justify-center gap-3 rounded-full border border-line bg-white px-4 text-sm font-bold text-ink shadow-sm transition hover:bg-page active:scale-[0.99] disabled:opacity-60"
+                  >
+                    <GoogleMark /> {googleLabel}
+                  </button>
+                )}
                 <p className="mt-2.5 text-center text-[11px] leading-relaxed text-muted">
-                  Google verifies your name and email. We ask for your <strong>mobile number</strong> next.
+                  First time? We ask your role details, documents and agreement after Google verifies your email. Returning users log in directly.
                 </p>
-              </div>
-            )}
-
-            {!isRider && !config.googleConfigured && (
-              <div className="mt-5 flex items-start gap-2.5 rounded-2xl border border-warn/20 bg-warn-soft px-4 py-3 text-xs font-semibold leading-relaxed text-warn">
-                <ShieldCheck size={15} className="mt-0.5 shrink-0" />
-                <span>Google login is not set up yet. Use your mobile number and password below.</span>
               </div>
             )}
 
@@ -398,60 +399,26 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
               </div>
             )}
 
-            {!isRider && config.googleConfigured && effectiveMode === 'login' && (
-              <div className="my-5 flex items-center gap-3">
-                <span className="h-px flex-1 bg-line" />
-                <span className="text-[11px] font-bold uppercase tracking-wide text-muted">or use mobile number and password</span>
-                <span className="h-px flex-1 bg-line" />
-              </div>
-            )}
+            {onboarding && pending && (
+              <form onSubmit={submit} className="mt-4 space-y-4">
+                <div>
+                  <label className="label" htmlFor="reg-name">Full name</label>
+                  <input id="reg-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your full name" autoComplete="name" maxLength={60} required />
+                </div>
 
-            {!isRider && config.googleConfigured && effectiveMode === 'register' && !onboarding && (
-              <div className="mt-4 rounded-2xl border border-line bg-page/60 px-4 py-3 text-center text-xs leading-relaxed text-muted">
-                New accounts use Google. Already have an account? <Link to={paths.login} className="font-bold text-brand underline underline-offset-2">Log in</Link>
-              </div>
-            )}
-
-            {showPasswordForm || onboarding ? (
-              <form onSubmit={submit} className={`${(!isRider && config.googleConfigured && effectiveMode === 'login') || onboarding ? 'mt-2' : 'mt-5'} space-y-4`}>
-                {showName && (
-                  <div>
-                    <label className="label" htmlFor="reg-name">Full name</label>
-                    <input id="reg-name" className="input" value={name} onChange={(e) => setName(e.target.value)} placeholder="Your full name" autoComplete="name" maxLength={60} required />
+                <div>
+                  <label className="label" htmlFor="auth-phone">Mobile number (mandatory)</label>
+                  <div className="relative">
+                    <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-muted">+91</span>
+                    <input
+                      id="auth-phone" className="input !pl-14" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                      inputMode="numeric" autoComplete="tel" placeholder="10-digit mobile number" required
+                    />
                   </div>
-                )}
+                  <p className="mt-1.5 text-[11px] leading-relaxed text-muted">We use this number for delivery updates and account recovery. No OTP is needed.</p>
+                </div>
 
-                {showPhone && (
-                  <div>
-                    <label className="label" htmlFor="auth-phone">Mobile number {onboarding ? '(mandatory)' : ''}</label>
-                    <div className="relative">
-                      <span className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-sm font-bold text-muted">+91</span>
-                      <input
-                        id="auth-phone" className="input !pl-14" value={phone} onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                        inputMode="numeric" autoComplete="tel" placeholder="10-digit mobile number" required
-                      />
-                    </div>
-                    <p className="mt-1.5 text-[11px] leading-relaxed text-muted">We use this number for delivery updates and account recovery.</p>
-                  </div>
-                )}
-
-                {(effectiveMode === 'login' || (effectiveMode === 'register' && !onboarding)) && (
-                  <div>
-                    <label className="label" htmlFor="auth-password">Password</label>
-                    <div className="relative">
-                      <input
-                        id="auth-password" className="input !pr-12" type={showPassword ? 'text' : 'password'} value={password}
-                        onChange={(e) => setPassword(e.target.value)} placeholder={effectiveMode === 'login' ? 'Your password' : 'At least 6 characters'}
-                        autoComplete={effectiveMode === 'login' ? 'current-password' : 'new-password'} minLength={effectiveMode === 'register' ? 6 : undefined} required
-                      />
-                      <button type="button" onClick={() => setShowPassword((v) => !v)} className="absolute right-2 top-1/2 flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-xl text-muted hover:bg-page" aria-label={showPassword ? 'Hide password' : 'Show password'}>
-                        {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
-                      </button>
-                    </div>
-                  </div>
-                )}
-
-                {showSignupDetails && appRole === 'customer' && (
+                {appRole === 'customer' && (
                   <div>
                     <label className="label" htmlFor="reg-dob">Date of birth</label>
                     <input id="reg-dob" className="input" type="date" value={dob} onChange={(e) => setDob(e.target.value)} max={new Date().toISOString().slice(0, 10)} autoComplete="bday" required />
@@ -459,7 +426,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                   </div>
                 )}
 
-                {showSignupDetails && appRole === 'shop' && (
+                {appRole === 'shop' && (
                   <div className="space-y-3 rounded-2xl border border-line bg-page/60 p-3.5">
                     <p className="text-xs font-extrabold uppercase tracking-wide text-brand">Wine shop details</p>
                     <div>
@@ -487,8 +454,7 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                       kind="licence"
                       value={licencePhoto}
                       onChange={setLicencePhoto}
-                      pendingToken={pending?.token}
-                      signupRole={pending ? undefined : 'shop'}
+                      pendingToken={pending.token}
                       uploadsConfigured={config.uploadsConfigured}
                     />
                     <ImageUpload
@@ -497,15 +463,14 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                       kind="shop"
                       value={shopPhoto}
                       onChange={setShopPhoto}
-                      pendingToken={pending?.token}
-                      signupRole={pending ? undefined : 'shop'}
+                      pendingToken={pending.token}
                       uploadsConfigured={config.uploadsConfigured}
                     />
                     <p className="text-[11px] leading-relaxed text-muted">Upload clear photos. Do not upload Aadhaar or other private IDs.</p>
                   </div>
                 )}
 
-                {showSignupDetails && appRole === 'rider' && (
+                {appRole === 'rider' && (
                   <div className="space-y-3 rounded-2xl border border-line bg-page/60 p-3.5">
                     <p className="text-xs font-extrabold uppercase tracking-wide text-brand">Driver details</p>
                     <div className="grid gap-3 sm:grid-cols-2">
@@ -525,26 +490,35 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                       <input id="reg-dl" className="input uppercase" value={dlNo} onChange={(e) => setDlNo(e.target.value)} placeholder="DL-TS-2026-00000" maxLength={40} required />
                     </div>
                     <ImageUpload
+                      label="Driving licence photo"
+                      hint="Take a clear photo of your driving licence. The number must match the DL number above."
+                      kind="dl"
+                      value={dlPhoto}
+                      onChange={setDlPhoto}
+                      pendingToken={pending.token}
+                      uploadsConfigured={config.uploadsConfigured}
+                    />
+                    <ImageUpload
                       label="Your photo"
-                      hint="A clear face photo. Shops and customers use it to find you."
+                      hint="A clear face photo. Use the front camera or pick one from the gallery. Shops and customers use it to find you."
                       kind="rider"
                       value={riderPhoto}
                       onChange={setRiderPhoto}
-                      signupRole="rider"
+                      pendingToken={pending.token}
                       uploadsConfigured={config.uploadsConfigured}
+                      capture="user"
+                      gallery
                     />
-                    <p className="text-[11px] leading-relaxed text-muted">Upload a clear face photo. Never upload Aadhaar or other private IDs.</p>
+                    <p className="text-[11px] leading-relaxed text-muted">Upload clear photos. Never upload Aadhaar or other private IDs.</p>
                   </div>
                 )}
 
-                {effectiveMode === 'register' && (
-                  <TermsTicks
-                    acceptedTerms={acceptedTerms}
-                    ageConfirmed={ageConfirmed}
-                    onTerms={() => { setAcceptedTerms((v) => !v); setError(''); }}
-                    onAge={() => { setAgeConfirmed((v) => !v); setError(''); }}
-                  />
-                )}
+                <TermsTicks
+                  acceptedTerms={acceptedTerms}
+                  ageConfirmed={ageConfirmed}
+                  onTerms={() => { setAcceptedTerms((v) => !v); setError(''); }}
+                  onAge={() => { setAgeConfirmed((v) => !v); setError(''); }}
+                />
 
                 {error && (
                   <div className="fade-enter rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-sm font-semibold leading-relaxed text-danger" role="alert">
@@ -553,19 +527,19 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                 )}
 
                 <button type="submit" disabled={busy || demoBusy !== null} className="btn-primary w-full !min-h-[52px] text-base">
-                  {busy ? <Spinner /> : effectiveMode === 'login' ? <LockKeyhole size={18} /> : <ArrowRight size={18} />}
-                  {busy ? 'Please wait…' : effectiveMode === 'login' ? 'Log in' : onboarding ? 'Create account with Google' : appRole === 'rider' ? 'Create driver account' : appRole === 'shop' ? 'Create shop account' : 'Create customer account'}
+                  {busy ? <Spinner /> : <ArrowRight size={18} />}
+                  {busy ? 'Please wait…' : 'Continue'}
                 </button>
               </form>
-            ) : null}
+            )}
 
-            {!(showPasswordForm || onboarding) && error && (
+            {!onboarding && error && (
               <div className="fade-enter mt-4 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3 text-sm font-semibold leading-relaxed text-danger" role="alert">
                 {error}
               </div>
             )}
 
-            {effectiveMode === 'login' && demo && config.demoSeeded && (
+            {!onboarding && demo && config.demoSeeded && (
               <>
                 <div className="my-5 flex items-center gap-3">
                   <span className="h-px flex-1 bg-line" />
@@ -588,13 +562,13 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
                   <ArrowRight size={16} className="shrink-0 text-muted" />
                 </button>
                 <p className="mt-3 flex items-start gap-1.5 text-[11px] leading-relaxed text-muted">
-                  <MailCheck size={13} className="mt-0.5 shrink-0" /> Demo login uses the test password <code className="rounded bg-page px-1 font-bold">demo1234</code>. Tick the 21+ and rules boxes to enter.
+                  <ShieldCheck size={13} className="mt-0.5 shrink-0" /> Demo login works only when DEMO_SEED=1 is set on the server.
                 </p>
               </>
             )}
 
             <div className="mt-5 flex flex-wrap items-center justify-center gap-x-4 gap-y-2 border-t border-line pt-4 text-xs">
-              {!isRider && <Link to={paths.register} className="font-bold text-brand underline underline-offset-2">Create {appRole} account</Link>}
+              {!onboarding && <Link to={paths.register} className="font-bold text-brand underline underline-offset-2">Create {appRole} account</Link>}
               {appRole !== 'customer' && <Link to={appRole === 'shop' ? '/customer' : '/shop/login'} className="font-bold text-brand underline underline-offset-2">Open {appRole === 'shop' ? 'customer' : 'shop'} app</Link>}
               {appRole !== 'rider' && <Link to="/rider/login" className="font-bold text-brand underline underline-offset-2">Open driver app</Link>}
               <Link to="/apps" className="inline-flex items-center gap-1 font-bold text-muted hover:text-brand"><Download size={13} /> Get all apps</Link>

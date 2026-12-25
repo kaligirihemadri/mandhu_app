@@ -57,7 +57,7 @@ export function AdminLoginPage() {
     <div className="min-h-dvh bg-page">
       <header className="glass sticky top-0 z-20 border-b border-line">
         <div className="mx-auto flex h-16 max-w-5xl items-center justify-between gap-3 px-4">
-          <Link to="/admin/login" aria-label="BottleRoute admin"><Logo compact /></Link>
+          <Link to="/admin/login" aria-label="Rapid Mandhu admin"><Logo compact /></Link>
           <Link to="/apps" className="btn-secondary !min-h-10 px-3 text-xs">Apps</Link>
         </div>
       </header>
@@ -69,7 +69,7 @@ export function AdminLoginPage() {
             <h1 className="font-display text-[25px] font-extrabold leading-tight">Admin login</h1>
           </div>
           <p className="mt-1.5 text-sm leading-relaxed text-muted">
-            Only for BottleRoute staff. Use the admin mobile number and password.
+            Only for Rapid Mandhu staff. Use the admin mobile number and password.
           </p>
 
           <form onSubmit={submit} className="mt-5 space-y-4" noValidate>
