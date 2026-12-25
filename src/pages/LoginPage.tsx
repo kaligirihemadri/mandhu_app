@@ -341,6 +341,10 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
         </div>
 
         <div className="mx-auto w-full max-w-[520px]">
+          <div className="mb-3 flex justify-end">
+            <InstallBanner onLogin appRole={appRole} />
+          </div>
+
           <div className="card p-5 sm:p-6 lg:p-8">
             {!onboarding && (
               <div className="grid grid-cols-2 gap-1 rounded-2xl bg-page p-1">
@@ -573,10 +577,6 @@ export function LoginPage({ mode, appRole }: { mode: 'login' | 'register'; appRo
               {appRole !== 'rider' && <Link to="/rider/login" className="font-bold text-brand underline underline-offset-2">Open driver app</Link>}
               <Link to="/apps" className="inline-flex items-center gap-1 font-bold text-muted hover:text-brand"><Download size={13} /> Get all apps</Link>
             </div>
-          </div>
-
-          <div className="mt-4">
-            <InstallBanner onLogin appRole={appRole} />
           </div>
 
           <p className="mt-4 text-center text-[11px] leading-relaxed text-muted">

@@ -179,6 +179,10 @@ export function ProfilePage() {
   return (
     <AppShell pageTitle="Profile" pageSubtitle="Account, addresses and app settings" bottomSpace="nav">
       <div className="mx-auto max-w-5xl">
+        <div className="mb-4 flex justify-end">
+          <InstallBanner onLogin />
+        </div>
+
         <div className="grid gap-4 lg:grid-cols-2 lg:items-start lg:gap-6">
           <div className="space-y-4">
             {/* Identity card */}
@@ -309,8 +313,6 @@ export function ProfilePage() {
           </div>
 
           <div className="space-y-4">
-            <InstallBanner onLogin />
-
             {user.role === 'shop' && (
               <div className="card p-4 lg:p-5">
                 <h3 className="flex items-center gap-2 font-display text-lg font-bold"><Store size={19} className="text-brand" /> Shop profile &amp; photos</h3>

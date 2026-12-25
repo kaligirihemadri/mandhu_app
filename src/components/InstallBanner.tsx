@@ -36,7 +36,7 @@ export function InstallBanner({ onLogin = false, appRole }: { onLogin?: boolean;
 
   return (
     <>
-      <div className={`flex items-center gap-3 rounded-2xl border border-brand/15 bg-white px-3.5 py-3 shadow-[var(--shadow-soft)] ${onLogin ? '' : 'lg:hidden'}`}>
+      <div className={`flex w-full max-w-[380px] items-center gap-3 rounded-2xl border border-brand/15 bg-white px-3.5 py-3 shadow-[var(--shadow-soft)] ${onLogin ? '' : 'lg:hidden'}`}>
         <img src={meta.icon} alt="" className="h-11 w-11 shrink-0 rounded-2xl object-cover" />
         <div className="min-w-0 flex-1">
           <p className="text-[13px] font-extrabold leading-tight">Install {meta.shortName}</p>

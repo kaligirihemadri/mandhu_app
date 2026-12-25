@@ -124,6 +124,9 @@ export function HomePage() {
 
   return (
     <AppShell pageTitle="Home" pageSubtitle={`Delivering to ${address?.label ?? 'your area'} · ${openCount} shops open`} mobileHeader={false} bottomSpace="cart">
+      {/* Install app prompt */}
+      <div className="mb-4 flex justify-end"><InstallBanner /></div>
+
       {/* Mobile location row */}
       <div className="mb-4 flex items-center justify-between gap-3 lg:hidden">
         <Link to="/profile" className="flex min-w-0 items-center gap-2.5">
@@ -207,8 +210,6 @@ export function HomePage() {
       </section>
 
       {activeOrder && <div className="mb-4"><ActiveOrderCard order={activeOrder} /></div>}
-
-      <div className="mb-4"><InstallBanner /></div>
 
       {/* Search */}
       <button
