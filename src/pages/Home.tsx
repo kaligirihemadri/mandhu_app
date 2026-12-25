@@ -5,7 +5,7 @@ import {
   Search, ShieldCheck, ShoppingBag, Store, TriangleAlert, Wine,
 } from 'lucide-react';
 import type { HomeData, Order, OrderStatus } from '../../shared/types';
-import { CATEGORIES, DEMO_ONLY_NOTICE, STATUS_LABELS, categoryInfo } from '../../shared/types';
+import { CATEGORIES, STATUS_LABELS, categoryInfo } from '../../shared/types';
 import { useAuth } from '../lib/auth';
 import { useCart } from '../lib/cart';
 import { usePoll } from '../lib/hooks';
@@ -127,14 +127,6 @@ export function HomePage() {
     <AppShell pageTitle="Home" pageSubtitle={`Delivering to ${address?.label ?? 'your area'} · ${openCount} shops open`} mobileHeader={false} bottomSpace="cart">
       {/* Install app prompt */}
       <div className="mb-4 flex justify-end"><InstallBanner /></div>
-
-      {/* Demo-only notice */}
-      <div className="mb-4 flex flex-wrap items-start gap-3 rounded-2xl border border-danger/20 bg-danger-soft px-4 py-3.5 text-sm font-semibold leading-relaxed text-danger">
-        <TriangleAlert size={18} className="mt-0.5 shrink-0" />
-        <span className="min-w-0 flex-1">
-          <strong>Demo only. Orders are disabled.</strong> I blocked order placement because selling alcohol without a valid licence is illegal. This app is a concept project. It does not sell or deliver alcohol. Alcohol is harmful to health.
-        </span>
-      </div>
 
       {/* Mobile location row */}
       <div className="mb-4 flex items-center justify-between gap-3 lg:hidden">
